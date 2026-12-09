@@ -138,6 +138,8 @@ struct ContactDetailView: View {
                     .padding(.bottom, 32)
                 }
                 .background(Color(uiColor: .systemGroupedBackground))
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
                 .navigationBarTitleDisplayMode(.inline)
             } else {
                 ContentUnavailableView("联系人不存在", systemImage: "person.crop.circle.badge.xmark")

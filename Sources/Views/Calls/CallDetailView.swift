@@ -98,6 +98,8 @@ struct CallDetailView: View {
             .padding(.bottom, 32)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
             playbackTask?.cancel()

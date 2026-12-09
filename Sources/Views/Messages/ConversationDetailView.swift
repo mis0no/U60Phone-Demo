@@ -93,6 +93,8 @@ struct ConversationDetailView: View {
                         .padding(.bottom, 14)
                     }
                     .scrollDismissesKeyboard(.interactively)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
+                    .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
                     // 监听到顶/到底越界拉伸量，驱动气泡间弹簧撞击挤压与反弹
                     .onScrollGeometryChange(for: ScrollBounceState.self) { geo in
                         let topEdge = -geo.contentInsets.top

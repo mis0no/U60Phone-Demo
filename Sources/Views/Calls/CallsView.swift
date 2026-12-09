@@ -96,6 +96,8 @@ struct CallsView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle(filterMode.navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {

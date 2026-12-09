@@ -102,6 +102,8 @@ struct MessagesView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
             .navigationBarTitleDisplayMode(.large)
             // 父级视图统一管理底栏显隐，返回瞬间在 onAppear 零延迟恢复底栏

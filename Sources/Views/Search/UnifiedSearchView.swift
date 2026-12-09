@@ -258,6 +258,7 @@ struct UnifiedSearchView: View {
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.interactively)
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $selectedConversationID) { convID in

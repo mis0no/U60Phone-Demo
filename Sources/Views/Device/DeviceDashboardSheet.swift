@@ -137,6 +137,8 @@ struct DeviceDashboardSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle("U60 Pro 网关")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

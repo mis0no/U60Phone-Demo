@@ -116,6 +116,8 @@ struct ContactsView: View {
             }
             .listStyle(.plain)
             .listSectionIndexVisibility(.visible)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle(selectedGroup == "所有联系人" ? "通讯录" : selectedGroup)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
