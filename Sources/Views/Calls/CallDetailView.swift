@@ -37,7 +37,7 @@ struct CallDetailView: View {
                                 store.selectedTab = .messages
                                 store.showToast("已切换到与「\(record.displayName)」的短信", symbol: "message.fill")
                             }
-                            quickActionButton(title: "呼叫", symbol: "phone.fill", tint: .green) {
+                            quickActionButton(title: "呼叫", symbol: "phone.fill", tint: .blue) {
                                 store.startOutgoingCall(
                                     name: record.displayName,
                                     number: record.phoneNumber,
@@ -110,9 +110,9 @@ struct CallDetailView: View {
     private var recordingCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label("通话录音与端侧转写", systemImage: "waveform.circle.fill")
+                Label("通话录音与端侧转写", systemImage: "waveform.mid")
                     .font(.headline)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(.blue)
                 Spacer()
                 Button {
                     cycleRate()
@@ -137,12 +137,12 @@ struct CallDetailView: View {
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.tint(.green).interactive(), in: .circle)
+                .glassEffect(.regular.tint(.blue).interactive(), in: .circle)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    LiveAudioWaveformView(isActive: isPlayingAudio, tint: .green, barCount: 22)
+                    LiveAudioWaveformView(isActive: isPlayingAudio, tint: .blue, barCount: 22)
                     ProgressView(value: playbackProgress)
-                        .tint(.green)
+                        .tint(.blue)
                     HStack {
                         Text(NativeTimeFormatter.timerString(seconds: Int(Double(max(record.durationSeconds, 1)) * playbackProgress)))
                         Spacer()

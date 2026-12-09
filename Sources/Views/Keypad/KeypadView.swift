@@ -17,131 +17,129 @@ struct KeypadView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                // 仅保留顶部单层状态胶囊，去掉冗余文字提示
-                GatewayStatusPillButton(
-                    latencyMs: store.gateway.relayLatencyMs,
-                    imsRegistered: store.gateway.imsRegistered,
-                    inToolbar: false
-                ) {
-                    store.showingDeviceSheet = true
-                }
-                .padding(.top, 6)
+        // 移除外层 NavigationStack，根治顶部出现幽灵搜索栏并让拨号盘自然上移至 iOS 27 原生高度
+        VStack(spacing: 0) {
+            // 顶部单层液态玻璃状态胶囊（延迟三色动态圆点：<80ms 绿 / 80-180ms 黄 / >180ms 红）
+            GatewayStatusPillButton(
+                latencyMs: store.gateway.relayLatencyMs,
+                imsRegistered: store.gateway.imsRegistered,
+                inToolbar: false
+            ) {
+                store.showingDeviceSheet = true
+            }
+            .padding(.top, 10)
 
-                // 号码显示与动态匹配区（紧凑高度，使整个拨号键盘整体上移对齐 iOS 27 参考图 3）
-                VStack(spacing: 6) {
-                    Text(dialedNumber.isEmpty ? " " : formattedDisplay(dialedNumber))
-                        .font(.system(size: 36, weight: .regular, design: .default))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
-                        .padding(.horizontal, 28)
-                        .contextMenu {
-                            if !dialedNumber.isEmpty {
-                                Button("复制号码") {
-                                    UIPasteboard.general.string = dialedNumber
-                                    store.showToast("已复制号码")
-                                }
-                            }
-                            if let pasted = UIPasteboard.general.string, !pasted.isEmpty {
-                                Button("粘贴号码") {
-                                    dialedNumber = pasted.filter { $0.isNumber || $0 == "+" || $0 == "*" || $0 == "#" }
-                                }
+            // 号码显示与动态匹配区（紧凑上移，严格对齐系统电话拨号盘比例）
+            VStack(spacing: 4) {
+                Text(dialedNumber.isEmpty ? " " : formattedDisplay(dialedNumber))
+                    .font(.system(size: 36, weight: .regular, design: .default))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.45)
+                    .padding(.horizontal, 28)
+                    .contextMenu {
+                        if !dialedNumber.isEmpty {
+                            Button("复制号码") {
+                                UIPasteboard.general.string = dialedNumber
+                                store.showToast("已复制号码")
                             }
                         }
+                        if let pasted = UIPasteboard.general.string, !pasted.isEmpty {
+                            Button("粘贴号码") {
+                                dialedNumber = pasted.filter { $0.isNumber || $0 == "+" || $0 == "*" || $0 == "#" }
+                            }
+                        }
+                    }
 
-                    if let contact = matchedContact {
+                if let contact = matchedContact {
+                    Button {
+                        store.startOutgoingCall(
+                            name: contact.name,
+                            number: contact.phoneNumber,
+                            region: contact.region
+                        )
+                    } label: {
+                        Text("\(contact.name) · \(contact.region)")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.blue)
+                    }
+                    .buttonStyle(.plain)
+                } else if !dialedNumber.isEmpty {
+                    Button("发送短信给此号码") {
+                        _ = store.startOrOpenConversation(recipient: dialedNumber, initialText: "")
+                        store.selectedTab = .messages
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.blue)
+                } else {
+                    Color.clear
+                        .frame(height: 18)
+                }
+            }
+            .frame(height: 70)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+
+            // 上移对齐系统拨号盘高度的 12 键液态玻璃矩阵
+            GlassEffectContainer(spacing: 18) {
+                VStack(spacing: 14) {
+                    ForEach(keys.indices, id: \.self) { rowIndex in
+                        HStack(spacing: 22) {
+                            ForEach(keys[rowIndex], id: \.digit) { item in
+                                keypadCircleButton(digit: item.digit, letters: item.letters)
+                            }
+                        }
+                    }
+
+                    // 底部行：空白占位 + 绿色液态玻璃拨号键 + 退格键
+                    HStack(spacing: 22) {
+                        Color.clear
+                            .frame(width: 78, height: 78)
+
                         Button {
-                            store.startOutgoingCall(
-                                name: contact.name,
-                                number: contact.phoneNumber,
-                                region: contact.region
-                            )
+                            triggerCall()
                         } label: {
-                            Text("\(contact.name) · \(contact.region)")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.blue)
+                            Image(systemName: "phone.fill")
+                                .font(.system(size: 31, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 78, height: 78)
+                                .glassEffect(.regular.tint(.green).interactive(), in: .circle)
                         }
                         .buttonStyle(.plain)
-                    } else if !dialedNumber.isEmpty {
-                        Button("发送短信给此号码") {
-                            _ = store.startOrOpenConversation(recipient: dialedNumber, initialText: "")
-                            store.selectedTab = .messages
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.blue)
-                    } else {
-                        // 空态占位不展示文字，保持与系统拨号盘一致的纯净留白
-                        Color.clear
-                            .frame(height: 18)
-                    }
-                }
-                .frame(height: 76)
-                .padding(.top, 18)
-                .padding(.bottom, 12)
 
-                // 上移对齐系统拨号盘高度的 12 键液态玻璃矩阵
-                GlassEffectContainer(spacing: 18) {
-                    VStack(spacing: 14) {
-                        ForEach(keys.indices, id: \.self) { rowIndex in
-                            HStack(spacing: 22) {
-                                ForEach(keys[rowIndex], id: \.digit) { item in
-                                    keypadCircleButton(digit: item.digit, letters: item.letters)
-                                }
-                            }
-                        }
-
-                        // 底部行：空白占位 + 绿色液态玻璃拨号键 + 退格键
-                        HStack(spacing: 22) {
-                            Color.clear
-                                .frame(width: 78, height: 78)
-
-                            Button {
-                                triggerCall()
-                            } label: {
-                                Image(systemName: "phone.fill")
-                                    .font(.system(size: 31, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 78, height: 78)
-                                    .glassEffect(.regular.tint(.green).interactive(), in: .circle)
-                            }
-                            .buttonStyle(.plain)
-
-                            Group {
-                                if !dialedNumber.isEmpty {
-                                    Button {
-                                        Haptics.light()
-                                        dialedNumber.removeLast()
-                                    } label: {
-                                        Image(systemName: "delete.left.fill")
-                                            .font(.system(size: 24, weight: .medium))
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 78, height: 78)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .simultaneousGesture(
-                                        LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-                                            Haptics.medium()
-                                            dialedNumber = ""
-                                        }
-                                    )
-                                } else {
-                                    Color.clear
+                        Group {
+                            if !dialedNumber.isEmpty {
+                                Button {
+                                    Haptics.light()
+                                    dialedNumber.removeLast()
+                                } label: {
+                                    Image(systemName: "delete.left.fill")
+                                        .font(.system(size: 24, weight: .medium))
+                                        .foregroundStyle(.secondary)
                                         .frame(width: 78, height: 78)
                                 }
+                                .buttonStyle(.plain)
+                                .simultaneousGesture(
+                                    LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                                        Haptics.medium()
+                                        dialedNumber = ""
+                                    }
+                                )
+                            } else {
+                                Color.clear
+                                    .frame(width: 78, height: 78)
                             }
                         }
-                        .padding(.top, 6)
                     }
+                    .padding(.top, 4)
                 }
-
-                // 底部留出系统原生的呼吸空间（使整体视觉重心严格匹配参考图 3）
-                Spacer(minLength: 56)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemBackground))
+
+            // 底部留出系统原生的呼吸空间（让整体拨号键盘视觉重心上移对齐 iOS 27 参考图 3）
+            Spacer(minLength: 92)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private func keypadCircleButton(digit: String, letters: String) -> some View {

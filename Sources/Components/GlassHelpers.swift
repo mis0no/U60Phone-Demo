@@ -55,7 +55,7 @@ struct GlassToastBanner: View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.green)
+                .foregroundStyle(.blue)
 
             Text(message)
                 .font(.subheadline.weight(.medium))
@@ -71,18 +71,30 @@ struct GlassToastBanner: View {
 }
 
 /// 顶部导航栏/状态胶囊：在 Toolbar 中时完全交由系统渲染单层液态玻璃，避免玻璃叠玻璃
+/// 圆点按国际通用网络延迟标准三色分级：<80ms 绿 / 80~180ms 黄 / >180ms 或 IMS 未注册 红
 struct GatewayStatusPillButton: View {
     let latencyMs: Int
     let imsRegistered: Bool
     var inToolbar: Bool = false
     let action: () -> Void
 
+    private var statusDotColor: Color {
+        guard imsRegistered else { return .red }
+        if latencyMs < 80 {
+            return .green
+        } else if latencyMs <= 180 {
+            return .yellow
+        } else {
+            return .red
+        }
+    }
+
     var body: some View {
         if inToolbar {
             Button(action: action) {
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(imsRegistered ? Color.green : Color.orange)
+                        .fill(statusDotColor)
                         .frame(width: 7, height: 7)
                     Text("联通")
                         .font(.caption.weight(.semibold))
@@ -96,7 +108,7 @@ struct GatewayStatusPillButton: View {
             Button(action: action) {
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(imsRegistered ? Color.green : Color.orange)
+                        .fill(statusDotColor)
                         .frame(width: 7, height: 7)
                     Text("联通")
                         .font(.caption.weight(.semibold))

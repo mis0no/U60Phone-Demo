@@ -6,6 +6,8 @@ struct ContactDetailView: View {
     let contactID: UUID?
     let fallbackContact: PhoneContact?
 
+    @State private var showingEditSheet = false
+
     init(contactID: UUID) {
         self.contactID = contactID
         self.fallbackContact = nil
@@ -31,136 +33,223 @@ struct ContactDetailView: View {
     var body: some View {
         Group {
             if let contact = resolvedContact {
-                ScrollView {
-                    VStack(spacing: 20) {
-                        // 顶部原生渐变海报头
-                        VStack(spacing: 12) {
-                            ContactAvatarView(
-                                initials: contact.avatarInitials,
-                                symbol: contact.avatarSymbol,
-                                style: contact.avatarHue,
-                                size: 104
-                            )
-                            .shadow(color: .black.opacity(0.14), radius: 14, y: 7)
+                let posterColors = PosterPaletteExtractor.gradientColors(for: contact.avatarImageData)
 
+                ZStack {
+                    // 全屏沉浸式海报渐变（直通状态栏与灵动岛后方；有头像自动取色，无头像使用 Sitong Dong 默认深紫灰渐变）
+                    LinearGradient(
+                        colors: posterColors,
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea()
+
+                    // 整个名片页面作为一个统一滚动视图上下滑动（多号码卡片固定完整高度不内部裁切）
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            // 顶部居中大头像（默认完整展示不裁切，上滑时随页面平滑进入顶部渐隐区）
+                            heroAvatar(for: contact)
+                                .padding(.top, 10)
+
+                            // 联系人姓名（无下方归属地小字）
                             Text(contact.name)
-                                .font(.largeTitle.weight(.bold))
+                                .font(.system(size: 28, weight: .bold))
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 18)
+                                .padding(.horizontal, 24)
 
-                            if let company = contact.company {
-                                Text(company)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            // 4 颗 iOS 27 液态玻璃快捷按钮
-                            GlassEffectContainer(spacing: 12) {
-                                HStack(spacing: 12) {
-                                    actionPill(title: "信息", symbol: "message.fill") {
+                            // 4 颗实测 60x60pt 圆形液态玻璃按钮（间距 10pt，无底部文字，内部 100% 纯白实心图标）
+                            GlassEffectContainer(spacing: 10) {
+                                HStack(spacing: 10) {
+                                    posterActionCircle(symbol: "message.fill") {
                                         _ = store.startOrOpenConversation(recipient: contact.phoneNumber, initialText: "")
                                         store.selectedTab = .messages
-                                        store.showToast("已打开与「\(contact.name)」的短信会话", symbol: "message.fill")
+                                        store.showToast("已打开与「\(contact.name)」的信息", symbol: "message.fill")
                                     }
-                                    actionPill(title: "呼叫", symbol: "phone.fill", tint: .green) {
+
+                                    posterActionCircle(symbol: "phone.fill") {
                                         store.startOutgoingCall(
                                             name: contact.name,
                                             number: contact.phoneNumber,
                                             region: contact.region
                                         )
                                     }
-                                    actionPill(title: "复制", symbol: "doc.on.doc.fill") {
-                                        UIPasteboard.general.string = contact.phoneNumber
+
+                                    posterActionCircle(symbol: "doc.on.doc.fill") {
+                                        let allPhones = contact.allPhoneNumbers.map(\.number).joined(separator: "\n")
+                                        UIPasteboard.general.string = allPhones
                                         Haptics.success()
-                                        store.showToast("已复制号码 \(contact.phoneNumber)")
+                                        store.showToast("已复制号码 \(contact.phoneNumber)", symbol: "doc.on.doc.fill")
                                     }
-                                    actionPill(
-                                        title: contact.isFavorite ? "已收藏" : "收藏",
-                                        symbol: contact.isFavorite ? "star.fill" : "star",
-                                        tint: contact.isFavorite ? .orange : nil
+
+                                    // 收藏按钮默认 100% 纯白实心，点击收藏后高亮系统黄提供明确反馈
+                                    posterActionCircle(
+                                        symbol: "star.fill",
+                                        iconColor: contact.isFavorite ? Color(red: 1.0, green: 0.84, blue: 0.04) : .white
                                     ) {
                                         toggleFavorite(contact)
                                     }
                                 }
                             }
-                            .padding(.top, 8)
+                            .padding(.top, 18)
+
+                            // 仅保留全部电话号码单卡（严格按 Apple 截图像素实测：外边距 16pt / 圆角 26pt / 单行 67pt / 左右内边距与分隔线内缩 20pt）
+                            phoneNumbersCard(for: contact)
+                                .padding(.top, 20)
+                                .padding(.horizontal, 16)
                         }
-                        .padding(.top, 12)
-
-                        // 号码与默认呼出线路卡片
-                        VStack(alignment: .leading, spacing: 14) {
-                            Button {
-                                store.startOutgoingCall(
-                                    name: contact.name,
-                                    number: contact.phoneNumber,
-                                    region: contact.region
-                                )
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("手机 · \(contact.region)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text(contact.phoneNumber)
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(.blue)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-
-                            Divider()
-
-                            HStack {
-                                Text("默认主叫线路")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Label("家中联通 VoLTE", systemImage: "simcard.fill")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.green)
-                            }
-
-                            if !contact.notes.isEmpty {
-                                Divider()
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("备注")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text(contact.notes)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.primary)
-                                }
-                            }
-                        }
-                        .padding(16)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .padding(.horizontal, 16)
+                        .padding(.bottom, 36)
                     }
-                    .padding(.bottom, 32)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
                 }
-                .background(Color(uiColor: .systemGroupedBackground))
-                .scrollEdgeEffectStyle(.soft, for: .top)
                 .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                .toolbarColorScheme(.dark, for: .navigationBar)
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("编辑") {
+                            showingEditSheet = true
+                        }
+                        .fontWeight(.medium)
+                    }
+                }
+                .sheet(isPresented: $showingEditSheet) {
+                    SystemNewContactSheet(
+                        prefillName: contact.name,
+                        prefillPhone: contact.phoneNumber
+                    ) { updated in
+                        showingEditSheet = false
+                        if let updated {
+                            store.addContact(updated)
+                        }
+                    }
+                    .ignoresSafeArea()
+                }
             } else {
                 ContentUnavailableView("联系人不存在", systemImage: "person.crop.circle.badge.xmark")
             }
         }
     }
 
-    private func actionPill(title: String, symbol: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(tint ?? .blue)
-                Text(title)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(tint ?? .blue)
+    @ViewBuilder
+    private func heroAvatar(for contact: PhoneContact) -> some View {
+        if let data = contact.avatarImageData, let uiImage = UIImage(data: data) {
+            // 有头像（Apple / 阿里云 / 真实通讯录照片）：完整居中 214pt 圆角矩形海报头像 + 玻璃高光描边
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 214, height: 214)
+                .clipShape(RoundedRectangle(cornerRadius: 48, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 48, style: .continuous)
+                        .stroke(
+                            LinearGradient(
+                                colors: [.white.opacity(0.42), .white.opacity(0.14), .white.opacity(0.32)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 1.2
+                        )
+                )
+                .shadow(color: .black.opacity(0.22), radius: 22, y: 10)
+        } else {
+            // 无头像（Sitong Dong 默认样式）：214pt 透明液态玻璃首字母圆盘 + 上下高光镜面描边
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [.white.opacity(0.15), .white.opacity(0.04)],
+                            center: UnitPoint(x: 0.5, y: 0.32),
+                            startRadius: 10,
+                            endRadius: 120
+                        )
+                    )
+                    .overlay(
+                        Circle()
+                            .stroke(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.75), .white.opacity(0.12), .white.opacity(0.62)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 1.6
+                            )
+                    )
+                    .shadow(color: .black.opacity(0.18), radius: 20, y: 10)
+
+                Text(contact.avatarInitials.isEmpty ? String(contact.name.prefix(1)) : contact.avatarInitials)
+                    .font(.system(size: 86, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .padding(.horizontal, 18)
             }
-            .frame(width: 76, height: 60)
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(width: 214, height: 214)
+        }
+    }
+
+    private func posterActionCircle(
+        symbol: String,
+        iconColor: Color = .white,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(iconColor)
+                .frame(width: 60, height: 60)
         }
         .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+    }
+
+    private func phoneNumbersCard(for contact: PhoneContact) -> some View {
+        let items = contact.allPhoneNumbers
+        return VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { idx, entry in
+                Button {
+                    store.startOutgoingCall(
+                        name: contact.name,
+                        number: entry.number,
+                        region: contact.region
+                    )
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(entry.label)
+                                .font(.system(size: 14, weight: .regular))
+                                .foregroundStyle(.white.opacity(0.86))
+                            Text(entry.number)
+                                .font(.system(size: 17, weight: .regular))
+                                .foregroundStyle(.white)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity, minHeight: 67, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PosterRowPressStyle())
+
+                if idx < items.count - 1 {
+                    Rectangle()
+                        .fill(.white.opacity(0.18))
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 20)
+                }
+            }
+        }
+        .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .stroke(.white.opacity(0.16), lineWidth: 0.5)
+        )
     }
 
     private func toggleFavorite(_ contact: PhoneContact) {
@@ -177,5 +266,13 @@ struct ContactDetailView: View {
             store.contacts.append(added)
             store.showToast("已保存并添加到个人收藏", symbol: "star.fill")
         }
+    }
+}
+
+private struct PosterRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color.white.opacity(0.12) : Color.clear)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

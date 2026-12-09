@@ -2,9 +2,72 @@ import SwiftUI
 
 struct UnifiedSearchView: View {
     @Environment(AppStore.self) private var store
+    @FocusState private var isSearchFocused: Bool
+    let onCancelSearch: () -> Void
+
     @State private var selectedConversationID: UUID?
     @State private var selectedContact: PhoneContact?
     @State private var selectedCallRecord: CallRecord?
+
+    var body: some View {
+        @Bindable var bindableStore = store
+
+        NavigationStack {
+            UnifiedSearchContent(
+                selectedConversationID: $selectedConversationID,
+                selectedContact: $selectedContact,
+                selectedCallRecord: $selectedCallRecord,
+                onDismissSearch: onCancelSearch
+            )
+            .navigationTitle("搜索")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+            .navigationDestination(item: $selectedConversationID) { convID in
+                ConversationDetailView(conversationID: convID)
+            }
+            .navigationDestination(item: $selectedContact) { contact in
+                ContactDetailView(contact: contact)
+            }
+            .navigationDestination(item: $selectedCallRecord) { record in
+                CallDetailView(record: record)
+            }
+        }
+        // .searchable 与 .searchFocused 严格限定在聚合搜索 Tab 内部，绝不外泄至其他页面
+        .searchable(text: $bindableStore.searchText, prompt: "搜索通话、信息或联系人")
+        .searchFocused($isSearchFocused)
+        .onAppear {
+            Task {
+                try? await Task.sleep(for: .milliseconds(80))
+                if store.selectedTab == .search {
+                    isSearchFocused = true
+                }
+            }
+        }
+        .onChange(of: store.selectedTab) { _, newTab in
+            if newTab == .search {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(80))
+                    if store.selectedTab == .search {
+                        isSearchFocused = true
+                    }
+                }
+            } else {
+                isSearchFocused = false
+            }
+        }
+    }
+}
+
+private struct UnifiedSearchContent: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.isSearching) private var isSearching
+
+    @Binding var selectedConversationID: UUID?
+    @Binding var selectedContact: PhoneContact?
+    @Binding var selectedCallRecord: CallRecord?
+    let onDismissSearch: () -> Void
+
+    @State private var hasActivatedSearch = false
 
     private var query: String {
         store.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -12,7 +75,7 @@ struct UnifiedSearchView: View {
 
     private var displayedCalls: [CallRecord] {
         if query.isEmpty {
-            return Array(store.callRecords.prefix(5))
+            return Array(store.callRecords.prefix(6))
         }
         return store.callRecords.filter {
             $0.displayName.localizedCaseInsensitiveContains(query)
@@ -24,7 +87,7 @@ struct UnifiedSearchView: View {
 
     private var displayedConversations: [SMSConversation] {
         if query.isEmpty {
-            return Array(store.conversations.prefix(4))
+            return Array(store.conversations.prefix(5))
         }
         return store.conversations.filter { conv in
             conv.senderName.localizedCaseInsensitiveContains(query)
@@ -35,28 +98,35 @@ struct UnifiedSearchView: View {
 
     private var displayedContacts: [PhoneContact] {
         if query.isEmpty {
-            return Array(store.favoriteContacts.prefix(4))
+            return Array(store.contacts.prefix(5))
         }
         return store.contacts.filter {
             $0.name.localizedCaseInsensitiveContains(query)
-                || $0.phoneNumber.localizedCaseInsensitiveContains(query)
+                || $0.allPhoneNumbers.contains(where: { $0.number.localizedCaseInsensitiveContains(query) })
                 || ($0.company?.localizedCaseInsensitiveContains(query) ?? false)
         }
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        // 使用非吸顶 ScrollView + LazyVStack，根治图 4 吸顶标题撞进状态栏的错位 Bug；
+        // 搭配 .scrollDismissesKeyboard(.immediately)，一滑动即退出输入模式进入图 5 浏览态，不误退出搜索页
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 22) {
                 if !query.isEmpty && displayedCalls.isEmpty && displayedConversations.isEmpty && displayedContacts.isEmpty {
                     ContentUnavailableView.search(text: query)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 60)
                 }
 
-                // 通话结果区（整行原生按压高亮 + 右侧独立圆形蓝色电话按钮）
+                // 1. 通话聚合结果
                 if !displayedCalls.isEmpty {
-                    Section {
-                        ForEach(displayedCalls) { record in
+                    VStack(alignment: .leading, spacing: 0) {
+                        sectionHeader(title: "通话") {
+                            store.selectedTab = .calls
+                        }
+
+                        ForEach(Array(displayedCalls.enumerated()), id: \.element.id) { idx, record in
+                            let matchedImage = store.contact(matching: record.phoneNumber)?.avatarImageData
                             HStack(spacing: 0) {
                                 Button {
                                     selectedCallRecord = record
@@ -65,10 +135,12 @@ struct UnifiedSearchView: View {
                                         ContactAvatarView(
                                             initials: record.avatarInitials,
                                             symbol: record.avatarSymbol,
+                                            imageData: matchedImage,
                                             style: record.avatarHue,
-                                            size: 38
+                                            size: 40,
+                                            roundedSquare: matchedImage != nil
                                         )
-                                        VStack(alignment: .leading, spacing: 2) {
+                                        VStack(alignment: .leading, spacing: 3) {
                                             Text(record.displayName)
                                                 .font(.body.weight(.semibold))
                                                 .foregroundStyle(record.direction == .missed ? .red : .primary)
@@ -85,7 +157,7 @@ struct UnifiedSearchView: View {
                                     }
                                     .padding(.leading, 16)
                                     .padding(.trailing, 10)
-                                    .padding(.vertical, 9)
+                                    .padding(.vertical, 10)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                                 }
@@ -107,28 +179,23 @@ struct UnifiedSearchView: View {
                                 .buttonStyle(.borderless)
                                 .padding(.trailing, 16)
                             }
-                            .listRowInsets(EdgeInsets())
-                        }
-                    } header: {
-                        HStack {
-                            Text("通话")
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(.primary)
-                                .textCase(nil)
-                            Spacer()
-                            Button("查看全部") {
-                                store.selectedTab = .calls
+
+                            if idx < displayedCalls.count - 1 {
+                                Divider().padding(.leading, 68)
                             }
-                            .font(.subheadline)
-                            .textCase(nil)
                         }
                     }
                 }
 
-                // 信息结果区（整行原生按压高亮）
+                // 2. 信息聚合结果
                 if !displayedConversations.isEmpty {
-                    Section {
-                        ForEach(displayedConversations) { conv in
+                    VStack(alignment: .leading, spacing: 0) {
+                        sectionHeader(title: "信息") {
+                            store.selectedTab = .messages
+                        }
+
+                        ForEach(Array(displayedConversations.enumerated()), id: \.element.id) { idx, conv in
+                            let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
                             HStack(spacing: 0) {
                                 Button {
                                     store.markConversationRead(conv.id)
@@ -138,14 +205,17 @@ struct UnifiedSearchView: View {
                                         ContactAvatarView(
                                             initials: conv.avatarInitials,
                                             symbol: conv.avatarSymbol,
+                                            imageData: matchedImage,
                                             style: conv.avatarHue,
-                                            size: 38
+                                            size: 40,
+                                            roundedSquare: matchedImage != nil
                                         )
                                         VStack(alignment: .leading, spacing: 3) {
                                             HStack {
                                                 Text(conv.senderName)
                                                     .font(.body.weight(.semibold))
                                                     .foregroundStyle(.primary)
+                                                    .lineLimit(1)
                                                 Spacer()
                                                 if let date = conv.lastMessage?.date {
                                                     Text(NativeTimeFormatter.shortLabel(for: date))
@@ -161,7 +231,7 @@ struct UnifiedSearchView: View {
                                     }
                                     .padding(.leading, 16)
                                     .padding(.trailing, conv.latestVerificationCode != nil ? 10 : 16)
-                                    .padding(.vertical, 9)
+                                    .padding(.vertical, 10)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                                 }
@@ -176,28 +246,22 @@ struct UnifiedSearchView: View {
                                     .padding(.trailing, 16)
                                 }
                             }
-                            .listRowInsets(EdgeInsets())
-                        }
-                    } header: {
-                        HStack {
-                            Text("信息")
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(.primary)
-                                .textCase(nil)
-                            Spacer()
-                            Button("查看全部") {
-                                store.selectedTab = .messages
+
+                            if idx < displayedConversations.count - 1 {
+                                Divider().padding(.leading, 68)
                             }
-                            .font(.subheadline)
-                            .textCase(nil)
                         }
                     }
                 }
 
-                // 通讯录结果区（整行原生按压高亮 + 右侧独立圆形蓝色电话按钮）
+                // 3. 通讯录聚合结果
                 if !displayedContacts.isEmpty {
-                    Section {
-                        ForEach(displayedContacts) { contact in
+                    VStack(alignment: .leading, spacing: 0) {
+                        sectionHeader(title: "通讯录") {
+                            store.selectedTab = .contacts
+                        }
+
+                        ForEach(Array(displayedContacts.enumerated()), id: \.element.id) { idx, contact in
                             HStack(spacing: 0) {
                                 Button {
                                     selectedContact = contact
@@ -206,17 +270,20 @@ struct UnifiedSearchView: View {
                                         ContactAvatarView(
                                             initials: contact.avatarInitials,
                                             symbol: contact.avatarSymbol,
+                                            imageData: contact.avatarImageData,
                                             style: contact.avatarHue,
-                                            size: 36
+                                            size: 38,
+                                            roundedSquare: contact.avatarImageData != nil
                                         )
                                         Text(contact.name)
                                             .font(.body.weight(.medium))
                                             .foregroundStyle(.primary)
+                                            .lineLimit(1)
                                         Spacer()
                                     }
                                     .padding(.leading, 16)
                                     .padding(.trailing, 10)
-                                    .padding(.vertical, 9)
+                                    .padding(.vertical, 10)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                                 }
@@ -238,38 +305,42 @@ struct UnifiedSearchView: View {
                                 .buttonStyle(.borderless)
                                 .padding(.trailing, 16)
                             }
-                            .listRowInsets(EdgeInsets())
-                        }
-                    } header: {
-                        HStack {
-                            Text("通讯录")
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(.primary)
-                                .textCase(nil)
-                            Spacer()
-                            Button("查看全部") {
-                                store.selectedTab = .contacts
+
+                            if idx < displayedContacts.count - 1 {
+                                Divider().padding(.leading, 66)
                             }
-                            .font(.subheadline)
-                            .textCase(nil)
                         }
                     }
                 }
             }
-            .listStyle(.plain)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(item: $selectedConversationID) { convID in
-                ConversationDetailView(conversationID: convID)
-            }
-            .navigationDestination(item: $selectedContact) { contact in
-                ContactDetailView(contact: contact)
-            }
-            .navigationDestination(item: $selectedCallRecord) { record in
-                CallDetailView(record: record)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+        .background(Color(uiColor: .systemBackground))
+        .scrollDismissesKeyboard(.immediately)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .onChange(of: isSearching) { wasSearching, nowSearching in
+            if nowSearching {
+                hasActivatedSearch = true
+            } else if wasSearching && hasActivatedSearch && store.selectedTab == .search {
+                // 用户明确点击搜索框右侧 X 取消搜索：回到激活前停留页面的实时状态（保留原导航栈与滚动位置）
+                hasActivatedSearch = false
+                onDismissSearch()
             }
         }
+    }
+
+    private func sectionHeader(title: String, onSeeAll: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
+            Spacer()
+            Button("查看全部", action: onSeeAll)
+                .font(.subheadline)
+                .foregroundStyle(.blue)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
     }
 }

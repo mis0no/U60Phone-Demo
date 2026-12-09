@@ -15,6 +15,7 @@ final class AppStore {
     var gateway: U60GatewayStatus = U60GatewayStatus()
 
     var activeCall: CallSession?
+    var myCardContactID: UUID?
     var showingDeviceSheet: Bool = false
     var toastMessage: String?
     var toastSymbol: String = "checkmark.circle.fill"
@@ -50,9 +51,11 @@ final class AppStore {
     func contact(matching number: String) -> PhoneContact? {
         let normalized = Self.normalizeDigits(number)
         guard !normalized.isEmpty else { return nil }
-        return contacts.first {
-            let candidate = Self.normalizeDigits($0.phoneNumber)
-            return candidate == normalized || candidate.hasSuffix(normalized) || normalized.hasSuffix(candidate)
+        return contacts.first { contact in
+            contact.allPhoneNumbers.contains { entry in
+                let candidate = Self.normalizeDigits(entry.number)
+                return !candidate.isEmpty && (candidate == normalized || candidate.hasSuffix(normalized) || normalized.hasSuffix(candidate))
+            }
         }
     }
 
@@ -253,9 +256,20 @@ final class AppStore {
         }
     }
 
+    func toggleUnreadConversation(_ id: UUID) {
+        if let idx = conversations.firstIndex(where: { $0.id == id }) {
+            let wasUnread = conversations[idx].unreadCount > 0
+            conversations[idx].unreadCount = wasUnread ? 0 : 1
+            Haptics.light()
+            showToast(wasUnread ? "已标为已读" : "已标为未读", symbol: wasUnread ? "message.fill" : "message.badge.filled.fill")
+        }
+    }
+
     func toggleMuteConversation(_ id: UUID) {
         if let idx = conversations.firstIndex(where: { $0.id == id }) {
             conversations[idx].isMuted.toggle()
+            Haptics.light()
+            showToast(conversations[idx].isMuted ? "已隐藏提醒" : "已恢复提醒", symbol: conversations[idx].isMuted ? "bell.slash.fill" : "bell.fill")
         }
     }
 
@@ -264,6 +278,8 @@ final class AppStore {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 conversations[idx].isPinned.toggle()
             }
+            Haptics.light()
+            showToast(conversations[idx].isPinned ? "已置顶「\(conversations[idx].senderName)」" : "已取消「\(conversations[idx].senderName)」置顶", symbol: conversations[idx].isPinned ? "pin.fill" : "pin.slash")
         }
     }
 
@@ -291,6 +307,33 @@ final class AppStore {
             contacts.append(contact)
         }
         showToast("已将「\(contact.name)」保存到系统通讯录", symbol: "person.crop.circle.badge.checkmark")
+    }
+
+    func addPhoneNumber(_ number: String, label: String = "手机", toContactID id: UUID) {
+        guard let idx = contacts.firstIndex(where: { $0.id == id }) else { return }
+        let normalized = Self.normalizeDigits(number)
+        let alreadyExists = contacts[idx].allPhoneNumbers.contains { Self.normalizeDigits($0.number) == normalized }
+        if !alreadyExists {
+            contacts[idx].phoneNumbers.append(LabeledPhoneNumber(label: label, number: number))
+        }
+        Haptics.success()
+        showToast("已将号码添加到「\(contacts[idx].name)」", symbol: "person.crop.circle.badge.plus")
+    }
+
+    func deleteContact(_ id: UUID) {
+        let name = contacts.first(where: { $0.id == id })?.name ?? "联系人"
+        withAnimation {
+            contacts.removeAll { $0.id == id }
+        }
+        Haptics.medium()
+        showToast("已删除联系人「\(name)」", symbol: "trash")
+    }
+
+    func setAsMyCard(_ id: UUID) {
+        guard let target = contacts.first(where: { $0.id == id }) else { return }
+        myCardContactID = id
+        Haptics.success()
+        showToast("已将「\(target.name)」设为我的名片", symbol: "person.crop.circle")
     }
 
     func sendMessage(to conversationID: UUID, text: String) {

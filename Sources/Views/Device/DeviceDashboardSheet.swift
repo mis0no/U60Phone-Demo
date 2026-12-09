@@ -19,7 +19,7 @@ struct DeviceDashboardSheet: View {
                                 .foregroundStyle(.white)
                                 .frame(width: 54, height: 54)
                                 .background(
-                                    LinearGradient(colors: [.green, .teal], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    LinearGradient(colors: [.blue, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing),
                                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 )
 
@@ -76,11 +76,11 @@ struct DeviceDashboardSheet: View {
                                 Spacer()
                                 Text("\(Int(store.gateway.chargeLimitPercent))%")
                                     .monospacedDigit()
-                                    .foregroundStyle(.green)
+                                    .foregroundStyle(.blue)
                                     .fontWeight(.semibold)
                             }
                             Slider(value: $bindableStore.gateway.chargeLimitPercent, in: 50...100, step: 5)
-                                .tint(.green)
+                                .tint(.blue)
                         }
 
                         HStack(spacing: 10) {
@@ -156,7 +156,7 @@ struct DeviceDashboardSheet: View {
         VStack(spacing: 4) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.green)
+                .foregroundStyle(.blue)
             Text(title)
                 .font(.caption2.weight(.semibold))
                 .lineLimit(1)

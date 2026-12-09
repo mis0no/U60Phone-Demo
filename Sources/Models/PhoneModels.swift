@@ -13,14 +13,29 @@ enum AppTab: Hashable {
 
 // MARK: - Contact Model
 
+struct LabeledPhoneNumber: Identifiable, Hashable {
+    let id: UUID
+    var label: String
+    var number: String
+
+    init(id: UUID = UUID(), label: String = "手机", number: String) {
+        self.id = id
+        self.label = label
+        self.number = number
+    }
+}
+
 struct PhoneContact: Identifiable, Hashable {
     let id: UUID
     var name: String
     var phoneNumber: String
+    var phoneNumbers: [LabeledPhoneNumber]
+    var email: String?
     var region: String
     var company: String?
     var avatarInitials: String
     var avatarSymbol: String?
+    var avatarImageData: Data?
     var avatarHue: AvatarStyle
     var isFavorite: Bool
     var groupName: String
@@ -30,10 +45,13 @@ struct PhoneContact: Identifiable, Hashable {
         id: UUID = UUID(),
         name: String,
         phoneNumber: String,
-        region: String,
+        phoneNumbers: [LabeledPhoneNumber]? = nil,
+        email: String? = nil,
+        region: String = "",
         company: String? = nil,
         avatarInitials: String,
         avatarSymbol: String? = nil,
+        avatarImageData: Data? = nil,
         avatarHue: AvatarStyle = .slate,
         isFavorite: Bool = false,
         groupName: String = "家人",
@@ -42,14 +60,25 @@ struct PhoneContact: Identifiable, Hashable {
         self.id = id
         self.name = name
         self.phoneNumber = phoneNumber
+        if let phoneNumbers, !phoneNumbers.isEmpty {
+            self.phoneNumbers = phoneNumbers
+        } else {
+            self.phoneNumbers = [LabeledPhoneNumber(label: "手机", number: phoneNumber)]
+        }
+        self.email = email
         self.region = region
         self.company = company
         self.avatarInitials = avatarInitials
         self.avatarSymbol = avatarSymbol
+        self.avatarImageData = avatarImageData
         self.avatarHue = avatarHue
         self.isFavorite = isFavorite
         self.groupName = groupName
         self.notes = notes
+    }
+
+    var allPhoneNumbers: [LabeledPhoneNumber] {
+        phoneNumbers.isEmpty ? [LabeledPhoneNumber(label: "手机", number: phoneNumber)] : phoneNumbers
     }
 
     var sortKey: String {

@@ -165,7 +165,7 @@ struct ConversationDetailView: View {
                             )
                         } label: {
                             Image(systemName: "phone.fill")
-                                .foregroundStyle(.green)
+                                .foregroundStyle(.blue)
                         }
                     }
                 }
@@ -308,7 +308,7 @@ private struct MessageBubbleRow: View {
                     HStack(spacing: 6) {
                         Image(systemName: "key.fill")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(.blue)
                         Text("复制验证码 \(code)")
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.primary)
