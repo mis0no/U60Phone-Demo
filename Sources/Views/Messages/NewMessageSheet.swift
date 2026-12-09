@@ -56,9 +56,9 @@ struct NewMessageSheet: View {
 
                 Spacer()
 
-                // 底部液态玻璃输入栏
+                // 底部液态玻璃输入栏（取消输入框内文字提示）
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField("通过家中联通卡发送短信…", text: $messageText, axis: .vertical)
+                    TextField("", text: $messageText, axis: .vertical)
                         .lineLimit(1...4)
                         .padding(.leading, 14)
                         .padding(.vertical, 9)

@@ -37,43 +37,43 @@ struct KeypadView: View {
                     .frame(height: 70)
                     .padding(.bottom, 10)
 
-                // 12 键 + 拨号键液态玻璃矩阵（零状态依赖，绝不因打字重绘而中断液态玻璃物理回弹引擎）
-                GlassEffectContainer(spacing: 20) {
-                    VStack(spacing: 17) {
-                        KeypadDigitGrid(
-                            onDigit: { digit in
-                                Haptics.light()
-                                DTMFTonePlayer.play(for: digit)
-                                dialState.dialedNumber.append(digit)
-                            },
-                            onLongPressZero: {
-                                Haptics.medium()
-                                if dialState.dialedNumber.hasSuffix("0") {
-                                    dialState.dialedNumber.removeLast()
-                                }
-                                dialState.dialedNumber.append("+")
+                // 移除外层共享 GlassEffectContainer：
+                // 避免 12 颗按键耦合进同一玻璃融合上下文导致前一颗回弹未结束时吞掉下一颗的动画，
+                // 让每颗 .buttonStyle(.glass) 按钮完全独立渲染，高速连按不同按键也能并发触发液态玻璃回弹！
+                VStack(spacing: 17) {
+                    KeypadDigitGrid(
+                        onDigit: { digit in
+                            Haptics.light()
+                            DTMFTonePlayer.play(for: digit)
+                            dialState.dialedNumber.append(digit)
+                        },
+                        onLongPressZero: {
+                            Haptics.medium()
+                            if dialState.dialedNumber.hasSuffix("0") {
+                                dialState.dialedNumber.removeLast()
                             }
-                        )
-
-                        HStack(spacing: 24) {
-                            Color.clear
-                                .frame(width: 76, height: 76)
-
-                            Button {
-                                triggerCall()
-                            } label: {
-                                Image(systemName: "phone.fill")
-                                    .font(.system(size: 30, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                            .frame(width: 76, height: 76)
-                            .buttonStyle(.glassProminent)
-                            .tint(.green)
-                            .buttonBorderShape(.circle)
-
-                            KeypadBackspaceSlot(dialState: dialState)
+                            dialState.dialedNumber.append("+")
                         }
+                    )
+
+                    HStack(spacing: 24) {
+                        Color.clear
+                            .frame(width: 76, height: 76)
+
+                        Button {
+                            triggerCall()
+                        } label: {
+                            Image(systemName: "phone.fill")
+                                .font(.system(size: 30, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .frame(width: 76, height: 76)
+                        .buttonStyle(.glassProminent)
+                        .tint(.green)
+                        .buttonBorderShape(.circle)
+
+                        KeypadBackspaceSlot(dialState: dialState)
                     }
                 }
                 .padding(.bottom, bottomLift)
