@@ -68,6 +68,7 @@ private struct UnifiedSearchContent: View {
     let onDismissSearch: () -> Void
 
     @State private var hasActivatedSearch = false
+    @State private var flashedRowID: UUID?
 
     private var query: String {
         store.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -107,9 +108,19 @@ private struct UnifiedSearchContent: View {
         }
     }
 
+    private func flashAndNavigate(_ id: UUID, action: @escaping () -> Void) {
+        flashedRowID = id
+        Task {
+            try? await Task.sleep(for: .milliseconds(90))
+            action()
+            try? await Task.sleep(for: .milliseconds(160))
+            withAnimation(.easeOut(duration: 0.16)) {
+                if flashedRowID == id { flashedRowID = nil }
+            }
+        }
+    }
+
     var body: some View {
-        // 使用非吸顶 ScrollView + LazyVStack，根治图 4 吸顶标题撞进状态栏的错位 Bug；
-        // 搭配 .scrollDismissesKeyboard(.immediately)，一滑动即退出输入模式进入图 5 浏览态，不误退出搜索页
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 if !query.isEmpty && displayedCalls.isEmpty && displayedConversations.isEmpty && displayedContacts.isEmpty {
@@ -129,7 +140,9 @@ private struct UnifiedSearchContent: View {
                             let matchedImage = store.contact(matching: record.phoneNumber)?.avatarImageData
                             HStack(spacing: 0) {
                                 Button {
-                                    selectedCallRecord = record
+                                    flashAndNavigate(record.id) {
+                                        selectedCallRecord = record
+                                    }
                                 } label: {
                                     HStack(spacing: 12) {
                                         ContactAvatarView(
@@ -179,6 +192,7 @@ private struct UnifiedSearchContent: View {
                                 .buttonStyle(.borderless)
                                 .padding(.trailing, 16)
                             }
+                            .background(flashedRowID == record.id ? Color(uiColor: .systemFill) : Color.clear)
 
                             if idx < displayedCalls.count - 1 {
                                 Divider().padding(.leading, 68)
@@ -198,8 +212,10 @@ private struct UnifiedSearchContent: View {
                             let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
                             HStack(spacing: 0) {
                                 Button {
-                                    store.markConversationRead(conv.id)
-                                    selectedConversationID = conv.id
+                                    flashAndNavigate(conv.id) {
+                                        store.markConversationRead(conv.id)
+                                        selectedConversationID = conv.id
+                                    }
                                 } label: {
                                     HStack(spacing: 12) {
                                         ContactAvatarView(
@@ -246,6 +262,7 @@ private struct UnifiedSearchContent: View {
                                     .padding(.trailing, 16)
                                 }
                             }
+                            .background(flashedRowID == conv.id ? Color(uiColor: .systemFill) : Color.clear)
 
                             if idx < displayedConversations.count - 1 {
                                 Divider().padding(.leading, 68)
@@ -264,7 +281,9 @@ private struct UnifiedSearchContent: View {
                         ForEach(Array(displayedContacts.enumerated()), id: \.element.id) { idx, contact in
                             HStack(spacing: 0) {
                                 Button {
-                                    selectedContact = contact
+                                    flashAndNavigate(contact.id) {
+                                        selectedContact = contact
+                                    }
                                 } label: {
                                     HStack(spacing: 12) {
                                         ContactAvatarView(
@@ -305,6 +324,7 @@ private struct UnifiedSearchContent: View {
                                 .buttonStyle(.borderless)
                                 .padding(.trailing, 16)
                             }
+                            .background(flashedRowID == contact.id ? Color(uiColor: .systemFill) : Color.clear)
 
                             if idx < displayedContacts.count - 1 {
                                 Divider().padding(.leading, 66)
@@ -323,7 +343,6 @@ private struct UnifiedSearchContent: View {
             if nowSearching {
                 hasActivatedSearch = true
             } else if wasSearching && hasActivatedSearch && store.selectedTab == .search {
-                // 用户明确点击搜索框右侧 X 取消搜索：回到激活前停留页面的实时状态（保留原导航栈与滚动位置）
                 hasActivatedSearch = false
                 onDismissSearch()
             }

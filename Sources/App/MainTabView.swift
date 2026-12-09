@@ -36,6 +36,7 @@ struct MainTabView: View {
                 })
             }
         }
+        .tabViewSearchActivation(.searchTabSelection)
         .tabBarMinimizeBehavior(.onScrollDown)
         .onChange(of: store.selectedTab) { oldTab, newTab in
             if newTab == .search {

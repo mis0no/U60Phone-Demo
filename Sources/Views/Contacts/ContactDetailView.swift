@@ -7,6 +7,7 @@ struct ContactDetailView: View {
     let fallbackContact: PhoneContact?
 
     @State private var showingEditSheet = false
+    @State private var flashedPhoneID: UUID?
 
     init(contactID: UUID) {
         self.contactID = contactID
@@ -135,48 +136,17 @@ struct ContactDetailView: View {
     @ViewBuilder
     private func heroAvatar(for contact: PhoneContact) -> some View {
         if let data = contact.avatarImageData, let uiImage = UIImage(data: data) {
-            // 有头像（Apple / 阿里云 / 真实通讯录照片）：完整居中 214pt 圆角矩形海报头像 + 玻璃高光描边
+            // 有头像（Apple / 阿里云 / 真实通讯录照片）：纯扁平圆角头像，取消边框描边与模拟光效
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()
                 .frame(width: 214, height: 214)
                 .clipShape(RoundedRectangle(cornerRadius: 48, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 48, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [.white.opacity(0.42), .white.opacity(0.14), .white.opacity(0.32)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1.2
-                        )
-                )
-                .shadow(color: .black.opacity(0.22), radius: 22, y: 10)
         } else {
-            // 无头像（Sitong Dong 默认样式）：214pt 透明液态玻璃首字母圆盘 + 上下高光镜面描边
+            // 无头像（如 Sitong Dong）：保留 214pt 圆形与居中白色首字母，全面取消边框描边与玻璃光效，纯扁平化设计
             ZStack {
                 Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [.white.opacity(0.15), .white.opacity(0.04)],
-                            center: UnitPoint(x: 0.5, y: 0.32),
-                            startRadius: 10,
-                            endRadius: 120
-                        )
-                    )
-                    .overlay(
-                        Circle()
-                            .stroke(
-                                LinearGradient(
-                                    colors: [.white.opacity(0.75), .white.opacity(0.12), .white.opacity(0.62)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 1.6
-                            )
-                    )
-                    .shadow(color: .black.opacity(0.18), radius: 20, y: 10)
+                    .fill(.white.opacity(0.16))
 
                 Text(contact.avatarInitials.isEmpty ? String(contact.name.prefix(1)) : contact.avatarInitials)
                     .font(.system(size: 86, weight: .medium, design: .rounded))
@@ -209,6 +179,13 @@ struct ContactDetailView: View {
         return VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { idx, entry in
                 Button {
+                    flashedPhoneID = entry.id
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(120))
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            if flashedPhoneID == entry.id { flashedPhoneID = nil }
+                        }
+                    }
                     store.startOutgoingCall(
                         name: contact.name,
                         number: entry.number,
@@ -233,6 +210,7 @@ struct ContactDetailView: View {
                     }
                     .padding(.horizontal, 20)
                     .frame(maxWidth: .infinity, minHeight: 67, alignment: .leading)
+                    .background(flashedPhoneID == entry.id ? Color.white.opacity(0.20) : Color.clear)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PosterRowPressStyle())

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum MessageFilterMode: String, CaseIterable {
     case all = "所有信息"
@@ -46,15 +47,14 @@ struct MessagesView: View {
                 }
 
                 // iOS 信息原生 3 列置顶对话网格：
-                // 放在 Section header 中，避免 UICollectionViewCell 合并子视图的 contextMenu，确保每个置顶头像可独立长按取消置顶/已读/免打扰/删除！
+                // 每个置顶头像挂载独立的原生 UIKit UIContextMenuInteraction，100% 独立长按预览，
+                // 且点击预览对话窗通过 willPerformPreviewActionForMenuWith 原生展开全屏对话页！
                 if !pinnedConversations.isEmpty {
                     Section {
-                        EmptyView()
-                    } header: {
                         pinnedGrid
-                            .textCase(nil)
-                            .padding(.top, 4)
-                            .padding(.bottom, 10)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                     }
                 }
 
@@ -71,51 +71,53 @@ struct MessagesView: View {
                     } else {
                         ForEach(listConversations) { conv in
                             let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
-                            Button {
-                                openConversation(conv.id)
-                            } label: {
-                                ConversationRow(conversation: conv, avatarImageData: matchedImage)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }
-                            .foregroundStyle(.primary)
-                            .listRowInsets(EdgeInsets())
-                            // 严格复刻参考图 1/3 原生滑动操作：左侧滑出系统蓝「标为已读/未读」
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                Button {
-                                    store.toggleUnreadConversation(conv.id)
-                                } label: {
-                                    Label(
-                                        conv.unreadCount > 0 ? "标为已读" : "标为未读",
-                                        systemImage: conv.unreadCount > 0 ? "message.fill" : "message.badge.filled.fill"
+                            ConversationRow(conversation: conv, avatarImageData: matchedImage)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .overlay {
+                                    // 原生 UIKit 触摸高亮 + UIContextMenuInteraction Peek & Pop：
+                                    // 轻点整行瞬间高亮并进入对话；长按呼出纯净气泡对话窗 + 4 项菜单；点预览窗直接展开全屏对话！
+                                    NativeConversationPeekOverlay(
+                                        conversation: conv,
+                                        highlightCornerRadius: 0,
+                                        onTap: { openConversation(conv.id) },
+                                        onCommitPreview: { openConversation(conv.id) },
+                                        onTogglePin: { store.togglePinConversation(conv.id) },
+                                        onToggleUnread: { store.toggleUnreadConversation(conv.id) },
+                                        onToggleMute: { store.toggleMuteConversation(conv.id) },
+                                        onDelete: { store.deleteConversation(conv.id) }
                                     )
                                 }
-                                .tint(.blue)
-                            }
-                            // 右侧滑出靛紫「免打扰」+ 红色「删除」
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) {
-                                    store.deleteConversation(conv.id)
-                                } label: {
-                                    Label("删除", systemImage: "trash.fill")
+                                .listRowInsets(EdgeInsets())
+                                // 左侧滑出系统蓝「标为已读/未读」
+                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                    Button {
+                                        store.toggleUnreadConversation(conv.id)
+                                    } label: {
+                                        Label(
+                                            conv.unreadCount > 0 ? "标为已读" : "标为未读",
+                                            systemImage: conv.unreadCount > 0 ? "message.fill" : "message.badge.filled.fill"
+                                        )
+                                    }
+                                    .tint(.blue)
                                 }
+                                // 右侧滑出靛紫「免打扰」+ 红色「删除」
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button(role: .destructive) {
+                                        store.deleteConversation(conv.id)
+                                    } label: {
+                                        Label("删除", systemImage: "trash.fill")
+                                    }
 
-                                Button {
-                                    store.toggleMuteConversation(conv.id)
-                                } label: {
-                                    Label(
-                                        conv.isMuted ? "显示提醒" : "隐藏提醒",
-                                        systemImage: conv.isMuted ? "bell.fill" : "bell.slash.fill"
-                                    )
+                                    Button {
+                                        store.toggleMuteConversation(conv.id)
+                                    } label: {
+                                        Label(
+                                            conv.isMuted ? "显示提醒" : "隐藏提醒",
+                                            systemImage: conv.isMuted ? "bell.fill" : "bell.slash.fill"
+                                        )
+                                    }
+                                    .tint(.indigo)
                                 }
-                                .tint(.indigo)
-                            }
-                            // 严格复刻参考图 3 长按呼出扩展菜单 + 对话气泡预览卡片（除 Ask Siri 外全部保留并实装）
-                            .contextMenu {
-                                conversationContextMenuItems(for: conv)
-                            } preview: {
-                                ConversationContextPreview(conversation: conv, avatarImageData: matchedImage)
-                            }
                         }
                     }
                 }
@@ -191,43 +193,6 @@ struct MessagesView: View {
         }
     }
 
-    @ViewBuilder
-    private func conversationContextMenuItems(for conv: SMSConversation) -> some View {
-        Section {
-            Button {
-                store.togglePinConversation(conv.id)
-            } label: {
-                Label(conv.isPinned ? "取消置顶" : "置顶", systemImage: conv.isPinned ? "pin.slash" : "pin")
-            }
-
-            Button {
-                store.toggleUnreadConversation(conv.id)
-            } label: {
-                Label(
-                    conv.unreadCount > 0 ? "标为已读" : "标为未读",
-                    systemImage: conv.unreadCount > 0 ? "message" : "message.badge"
-                )
-            }
-
-            Button {
-                store.toggleMuteConversation(conv.id)
-            } label: {
-                Label(
-                    conv.isMuted ? "显示提醒" : "隐藏提醒",
-                    systemImage: conv.isMuted ? "bell" : "bell.slash"
-                )
-            }
-        }
-
-        Section {
-            Button(role: .destructive) {
-                store.deleteConversation(conv.id)
-            } label: {
-                Label("删除", systemImage: "trash")
-            }
-        }
-    }
-
     private func openConversation(_ id: UUID) {
         store.markConversationRead(id)
         tabBarVisibility = .hidden
@@ -287,90 +252,270 @@ struct MessagesView: View {
         ) {
             ForEach(pinnedConversations) { conv in
                 let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
-                PinnedConversationTile(
-                    conversation: conv,
-                    avatarImageData: matchedImage,
-                    onTap: { openConversation(conv.id) },
-                    onTogglePin: { store.togglePinConversation(conv.id) },
-                    onToggleUnread: { store.toggleUnreadConversation(conv.id) },
-                    onToggleMute: { store.toggleMuteConversation(conv.id) },
-                    onDelete: { store.deleteConversation(conv.id) }
-                )
+                VStack(spacing: 7) {
+                    ZStack(alignment: .topTrailing) {
+                        ContactAvatarView(
+                            initials: conv.avatarInitials,
+                            symbol: conv.avatarSymbol,
+                            imageData: matchedImage,
+                            style: conv.avatarHue,
+                            size: 76
+                        )
+
+                        if conv.unreadCount > 0 {
+                            Circle()
+                                .fill(Color.blue)
+                                .frame(width: 15, height: 15)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color(uiColor: .systemBackground), lineWidth: 2.5)
+                                )
+                                .offset(x: 2, y: 2)
+                        }
+                    }
+
+                    Text(conv.senderName)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                .padding(.vertical, 6)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    NativeConversationPeekOverlay(
+                        conversation: conv,
+                        highlightCornerRadius: 18,
+                        onTap: { openConversation(conv.id) },
+                        onCommitPreview: { openConversation(conv.id) },
+                        onTogglePin: { store.togglePinConversation(conv.id) },
+                        onToggleUnread: { store.toggleUnreadConversation(conv.id) },
+                        onToggleMute: { store.toggleMuteConversation(conv.id) },
+                        onDelete: { store.deleteConversation(conv.id) }
+                    )
+                }
                 .id(conv.id)
             }
         }
     }
 }
 
-/// 独立置顶头像单元格：每个置顶联系人各自拥有独立 contextMenu 与聊天预览，按联系人精准操作
-private struct PinnedConversationTile: View {
+/// 原生 UIKit UIContextMenuInteraction 交互层：
+/// 1. 彻底解决 List 内多列置顶头像独立长按（每个头像独立 UIView，绝不串联、绝不失效）
+/// 2. 复刻参考图纯净聊天气泡预览窗口 + 4 项扩展菜单（去 Ask Siri）
+/// 3. 点击对话预览窗口通过 willPerformPreviewActionForMenuWith 原生缩放展开全屏对话页
+/// 4. 轻点立即亮起 systemFill 选中高亮反馈，且不干扰 List 的左右 swipeActions
+private struct NativeConversationPeekOverlay: UIViewRepresentable {
     let conversation: SMSConversation
-    let avatarImageData: Data?
+    let highlightCornerRadius: CGFloat
     let onTap: () -> Void
+    let onCommitPreview: () -> Void
     let onTogglePin: () -> Void
     let onToggleUnread: () -> Void
     let onToggleMute: () -> Void
     let onDelete: () -> Void
 
-    var body: some View {
-        Button(action: onTap) {
-            VStack(spacing: 7) {
-                ZStack(alignment: .topTrailing) {
-                    ContactAvatarView(
-                        initials: conversation.avatarInitials,
-                        symbol: conversation.avatarSymbol,
-                        imageData: avatarImageData,
-                        style: conversation.avatarHue,
-                        size: 76
-                    )
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
 
-                    if conversation.unreadCount > 0 {
-                        Circle()
-                            .fill(Color.blue)
-                            .frame(width: 15, height: 15)
-                            .overlay(
-                                Circle()
-                                    .stroke(Color(uiColor: .systemBackground), lineWidth: 2.5)
+    func makeUIView(context: Context) -> PeekInteractiveView {
+        let view = PeekInteractiveView()
+        view.backgroundColor = .clear
+        view.highlightCornerRadius = highlightCornerRadius
+        view.onTap = {
+            context.coordinator.parent.onTap()
+        }
+
+        let interaction = UIContextMenuInteraction(delegate: context.coordinator)
+        view.addInteraction(interaction)
+        return view
+    }
+
+    func updateUIView(_ uiView: PeekInteractiveView, context: Context) {
+        context.coordinator.parent = self
+        uiView.highlightCornerRadius = highlightCornerRadius
+        uiView.onTap = {
+            context.coordinator.parent.onTap()
+        }
+    }
+
+    final class PeekInteractiveView: UIView {
+        var onTap: (() -> Void)?
+        var highlightCornerRadius: CGFloat = 0 {
+            didSet {
+                highlightLayer.layer.cornerRadius = highlightCornerRadius
+            }
+        }
+
+        private let highlightLayer = UIView()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            highlightLayer.backgroundColor = UIColor.systemFill
+            highlightLayer.alpha = 0
+            highlightLayer.isUserInteractionEnabled = false
+            highlightLayer.clipsToBounds = true
+            addSubview(highlightLayer)
+
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+            tap.cancelsTouchesInView = false
+            addGestureRecognizer(tap)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            highlightLayer.frame = bounds
+            highlightLayer.layer.cornerRadius = highlightCornerRadius
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesBegan(touches, with: event)
+            highlightLayer.alpha = 1
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesEnded(touches, with: event)
+            UIView.animate(withDuration: 0.18) {
+                self.highlightLayer.alpha = 0
+            }
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesCancelled(touches, with: event)
+            UIView.animate(withDuration: 0.14) {
+                self.highlightLayer.alpha = 0
+            }
+        }
+
+        @objc private func handleTap() {
+            highlightLayer.alpha = 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                self?.onTap?()
+                UIView.animate(withDuration: 0.18) {
+                    self?.highlightLayer.alpha = 0
+                }
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
+        var parent: NativeConversationPeekOverlay
+
+        init(parent: NativeConversationPeekOverlay) {
+            self.parent = parent
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configurationForMenuAtLocation location: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            let conv = parent.conversation
+            return UIContextMenuConfiguration(
+                identifier: conv.id as NSUUID,
+                previewProvider: {
+                    let previewView = PureChatBubblePreview(conversation: conv)
+                    let host = UIHostingController(rootView: previewView)
+                    host.view.backgroundColor = .clear
+                    host.preferredContentSize = CGSize(width: 344, height: 370)
+                    return host
+                },
+                actionProvider: { [weak self] _ in
+                    guard let self else { return nil }
+                    let current = self.parent.conversation
+
+                    let pinAction = UIAction(
+                        title: current.isPinned ? "取消置顶" : "置顶",
+                        image: UIImage(systemName: current.isPinned ? "pin.slash" : "pin")
+                    ) { _ in
+                        self.parent.onTogglePin()
+                    }
+
+                    let readAction = UIAction(
+                        title: current.unreadCount > 0 ? "标为已读" : "标为未读",
+                        image: UIImage(systemName: current.unreadCount > 0 ? "message" : "message.badge")
+                    ) { _ in
+                        self.parent.onToggleUnread()
+                    }
+
+                    let muteAction = UIAction(
+                        title: current.isMuted ? "显示提醒" : "隐藏提醒",
+                        image: UIImage(systemName: current.isMuted ? "bell" : "bell.slash")
+                    ) { _ in
+                        self.parent.onToggleMute()
+                    }
+
+                    let deleteAction = UIAction(
+                        title: "删除",
+                        image: UIImage(systemName: "trash"),
+                        attributes: .destructive
+                    ) { _ in
+                        self.parent.onDelete()
+                    }
+
+                    // 严格复刻参考图：4 项紧凑合一（取消置顶/标为未读/隐藏提醒/删除，无 Ask Siri）
+                    return UIMenu(title: "", children: [pinAction, readAction, muteAction, deleteAction])
+                }
+            )
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
+            animator: UIContextMenuInteractionCommitAnimating
+        ) {
+            animator.preferredCommitStyle = .pop
+            animator.addCompletion { [weak self] in
+                self?.parent.onCommitPreview()
+            }
+        }
+    }
+}
+
+/// 严格复刻参考图 1：无多余顶部栏，直接展示纯净真实气泡与时间轴的对话预览窗（点击可原生展开全屏对话）
+private struct PureChatBubblePreview: View {
+    let conversation: SMSConversation
+    private let iosSMSGreen = Color(red: 0.18, green: 0.82, blue: 0.35)
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 10) {
+                let recent = Array(conversation.messages.suffix(4))
+                ForEach(Array(recent.enumerated()), id: \.element.id) { idx, msg in
+                    if idx == 0 || (idx > 0 && msg.date.timeIntervalSince(recent[idx - 1].date) > 1800) {
+                        Text(NativeTimeFormatter.shortLabel(for: msg.date))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, idx == 0 ? 4 : 6)
+                    }
+
+                    HStack {
+                        if msg.isFromMe { Spacer(minLength: 42) }
+
+                        Text(msg.text)
+                            .font(.subheadline)
+                            .foregroundStyle(msg.isFromMe ? .white : .primary)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 9)
+                            .padding(msg.isFromMe ? .trailing : .leading, 5)
+                            .background(
+                                MessageBubbleShape(isFromMe: msg.isFromMe, showsTail: true)
+                                    .fill(msg.isFromMe ? iosSMSGreen : Color(uiColor: .secondarySystemFill))
                             )
-                            .offset(x: 2, y: 2)
+
+                        if !msg.isFromMe { Spacer(minLength: 42) }
                     }
                 }
-
-                Text(conversation.senderName)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
             }
-            .padding(6)
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
         }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Section {
-                Button(action: onTogglePin) {
-                    Label("取消置顶", systemImage: "pin.slash")
-                }
-                Button(action: onToggleUnread) {
-                    Label(
-                        conversation.unreadCount > 0 ? "标为已读" : "标为未读",
-                        systemImage: conversation.unreadCount > 0 ? "message" : "message.badge"
-                    )
-                }
-                Button(action: onToggleMute) {
-                    Label(
-                        conversation.isMuted ? "显示提醒" : "隐藏提醒",
-                        systemImage: conversation.isMuted ? "bell" : "bell.slash"
-                    )
-                }
-            }
-            Section {
-                Button(role: .destructive, action: onDelete) {
-                    Label("删除", systemImage: "trash")
-                }
-            }
-        } preview: {
-            ConversationContextPreview(conversation: conversation, avatarImageData: avatarImageData)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
     }
 }
 
@@ -440,64 +585,5 @@ private struct ConversationRow: View {
         }
         .padding(.trailing, 16)
         .padding(.vertical, 10)
-    }
-}
-
-/// 长按信息会话时弹出的原生对话气泡预览卡片
-private struct ConversationContextPreview: View {
-    let conversation: SMSConversation
-    let avatarImageData: Data?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                ContactAvatarView(
-                    initials: conversation.avatarInitials,
-                    symbol: conversation.avatarSymbol,
-                    imageData: avatarImageData,
-                    style: conversation.avatarHue,
-                    size: 32,
-                    roundedSquare: avatarImageData != nil
-                )
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(conversation.senderName)
-                        .font(.subheadline.weight(.semibold))
-                    Text(conversation.phoneNumber)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if let date = conversation.lastMessage?.date {
-                    Text(NativeTimeFormatter.shortLabel(for: date))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(conversation.messages.suffix(2)) { msg in
-                    HStack {
-                        if msg.isFromMe { Spacer(minLength: 32) }
-                        Text(msg.text)
-                            .font(.subheadline)
-                            .foregroundStyle(msg.isFromMe ? .white : .primary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(
-                                msg.isFromMe
-                                    ? Color(red: 0.18, green: 0.82, blue: 0.35)
-                                    : Color(uiColor: .secondarySystemFill),
-                                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            )
-                        if !msg.isFromMe { Spacer(minLength: 32) }
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .frame(width: 320, alignment: .leading)
-        .background(Color(uiColor: .systemBackground))
     }
 }

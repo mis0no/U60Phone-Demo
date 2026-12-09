@@ -10,7 +10,6 @@ struct ContactsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
 
-    @State private var selectedContact: PhoneContact?
     @State private var selectedGroup: String = "所有联系人"
     @State private var showingNewContactSheet: Bool = false
     @State private var sharePayload: SharePayload?
@@ -44,15 +43,12 @@ struct ContactsView: View {
     var body: some View {
         NavigationStack {
             List {
-                // 已按要求取消「我的名片」行，直接从第一个首字母联系人开始展示
-                // 严格对齐原生通讯录 3 条分隔线规则 + 右侧原生 A-Z 索引 + 全功能长按扩展菜单
+                // 使用原生 NavigationLink(value:) + 隐藏右箭头，获得 100% 原生 UIKit 整行点击亮起与返回渐隐反馈
                 ForEach(groupedContacts, id: \.0) { letter, items in
                     Section {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, contact in
                             let isLast = index == items.count - 1
-                            Button {
-                                selectedContact = contact
-                            } label: {
+                            NavigationLink(value: contact) {
                                 HStack(spacing: 14) {
                                     ContactAvatarView(
                                         initials: contact.avatarInitials,
@@ -73,10 +69,8 @@ struct ContactsView: View {
                                     Spacer()
                                 }
                                 .padding(.vertical, 3)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
                             }
-                            .foregroundStyle(.primary)
+                            .navigationLinkIndicatorVisibility(.hidden)
                             // 规则 3：每组最后一个联系人到下一个首字母之间无横线
                             .listRowSeparator(.hidden, edges: .top)
                             .listRowSeparator(isLast ? .hidden : .visible, edges: .bottom)
@@ -159,6 +153,7 @@ struct ContactsView: View {
             }
             .listStyle(.plain)
             .listSectionIndexVisibility(.visible)
+            .navigationLinkIndicatorVisibility(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle(selectedGroup == "所有联系人" ? "通讯录" : selectedGroup)
@@ -194,7 +189,7 @@ struct ContactsView: View {
                     }
                 }
             }
-            .navigationDestination(item: $selectedContact) { contact in
+            .navigationDestination(for: PhoneContact.self) { contact in
                 ContactDetailView(contact: contact)
             }
             .sheet(isPresented: $showingNewContactSheet) {

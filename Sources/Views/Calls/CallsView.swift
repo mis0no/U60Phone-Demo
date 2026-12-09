@@ -31,7 +31,6 @@ private struct CallContactSheetTarget: Identifiable {
 struct CallsView: View {
     @Environment(AppStore.self) private var store
     @State private var filterMode: CallFilterMode = .all
-    @State private var selectedRecord: CallRecord?
     @State private var isSelecting: Bool = false
     @State private var selectedIDs: Set<UUID> = []
     @State private var addToExistingTarget: CallContactSheetTarget?
@@ -55,7 +54,6 @@ struct CallsView: View {
     var body: some View {
         NavigationStack {
             List {
-                // 已按要求彻底取消通话页顶部置顶/收藏条，直接呈现原生通话记录列表
                 Section {
                     if filteredRecords.isEmpty {
                         ContentUnavailableView(
@@ -73,12 +71,8 @@ struct CallsView: View {
                                 avatarImageData: matchedImage,
                                 isSelecting: isSelecting,
                                 isSelected: selectedIDs.contains(record.id),
-                                onRowTap: {
-                                    if isSelecting {
-                                        toggleSelection(record.id)
-                                    } else {
-                                        selectedRecord = record
-                                    }
+                                onToggleSelect: {
+                                    toggleSelection(record.id)
                                 },
                                 onCallTap: {
                                     store.startOutgoingCall(
@@ -151,6 +145,7 @@ struct CallsView: View {
                 }
             }
             .listStyle(.plain)
+            .navigationLinkIndicatorVisibility(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle(filterMode.navigationTitleText)
@@ -161,7 +156,6 @@ struct CallsView: View {
                 }
             }
             .toolbar {
-                // 左上角：严格复刻参考图「编辑」菜单（含选择多选模式）
                 ToolbarItem(placement: .topBarLeading) {
                     if isSelecting {
                         Button("完成") {
@@ -222,7 +216,6 @@ struct CallsView: View {
                     }
                 }
 
-                // 右上角：5 项精简筛选菜单，图标严格对齐参考图与 SF Symbols
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         ForEach(CallFilterMode.allCases, id: \.self) { mode in
@@ -238,7 +231,7 @@ struct CallsView: View {
                     }
                 }
             }
-            .navigationDestination(item: $selectedRecord) { record in
+            .navigationDestination(for: CallRecord.self) { record in
                 CallDetailView(record: record)
             }
             .sheet(item: $addToExistingTarget) { target in
@@ -387,82 +380,25 @@ private struct CallRecordRow: View {
     let avatarImageData: Data?
     let isSelecting: Bool
     let isSelected: Bool
-    let onRowTap: () -> Void
+    let onToggleSelect: () -> Void
     let onCallTap: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            // 严格复刻参考图 1 实测行高（74pt）、43pt 头像、16pt 左边距与文字左缘对齐分隔线
-            Button(action: onRowTap) {
-                HStack(spacing: 12) {
-                    if isSelecting {
-                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 22))
-                            .foregroundStyle(isSelected ? Color.blue : Color.secondary)
-                    }
-
-                    ContactAvatarView(
-                        initials: record.avatarInitials,
-                        symbol: record.avatarSymbol,
-                        imageData: avatarImageData,
-                        style: record.avatarHue,
-                        size: 43,
-                        roundedSquare: avatarImageData != nil
-                    )
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 5) {
-                            Text(record.displayName)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(record.direction == .missed ? .red : .primary)
-                                .lineLimit(1)
-
-                            if record.callCount > 1 {
-                                Text("(\(record.callCount))")
-                                    .font(.body.weight(.medium))
-                                    .foregroundStyle(record.direction == .missed ? .red : .secondary)
-                            }
-                        }
-
-                        HStack(spacing: 5) {
-                            Image(systemName: directionIcon)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(record.direction == .missed ? .red : .secondary)
-
-                            Text(record.region)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-
-                            // 录音标识：回归简洁 waveform.mid 图标胶囊，配色改为 iOS 系统蓝
-                            if record.hasRecording {
-                                Image(systemName: "waveform.mid")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.blue)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 2)
-                                    .background(Color.blue.opacity(0.14), in: Capsule())
-                            }
-                        }
-                    }
-                    .alignmentGuide(.listRowSeparatorLeading) { dimensions in
-                        dimensions[.leading]
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Text(NativeTimeFormatter.shortLabel(for: record.date))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            if isSelecting {
+                Button(action: onToggleSelect) {
+                    rowMainContent
                 }
-                .padding(.leading, 16)
-                .padding(.trailing, isSelecting ? 16 : 10)
-                .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
-                .contentShape(Rectangle())
+                .foregroundStyle(.primary)
+            } else {
+                // 使用原生 NavigationLink(value:) + 隐藏右箭头，点整行触发 100% 原生 UIKit 选中亮起与返回渐隐
+                NavigationLink(value: record) {
+                    rowMainContent
+                }
+                .navigationLinkIndicatorVisibility(.hidden)
             }
-            .buttonStyle(NativeRowPressStyle())
 
-            // 右侧独立圆形系统蓝电话按钮（.borderless 防穿透）
+            // 右侧独立圆形系统蓝电话按钮（.borderless 独立响应拨号，不触发整行跳转）
             if !isSelecting {
                 Button(action: onCallTap) {
                     Image(systemName: "phone.fill")
@@ -475,6 +411,73 @@ private struct CallRecordRow: View {
                 .padding(.trailing, 16)
             }
         }
+    }
+
+    private var rowMainContent: some View {
+        HStack(spacing: 12) {
+            if isSelecting {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 22))
+                    .foregroundStyle(isSelected ? Color.blue : Color.secondary)
+            }
+
+            ContactAvatarView(
+                initials: record.avatarInitials,
+                symbol: record.avatarSymbol,
+                imageData: avatarImageData,
+                style: record.avatarHue,
+                size: 43,
+                roundedSquare: avatarImageData != nil
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Text(record.displayName)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(record.direction == .missed ? .red : .primary)
+                        .lineLimit(1)
+
+                    if record.callCount > 1 {
+                        Text("(\(record.callCount))")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(record.direction == .missed ? .red : .secondary)
+                    }
+                }
+
+                HStack(spacing: 5) {
+                    Image(systemName: directionIcon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(record.direction == .missed ? .red : .secondary)
+
+                    Text(record.region)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    if record.hasRecording {
+                        Image(systemName: "waveform.mid")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.blue.opacity(0.14), in: Capsule())
+                    }
+                }
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+                dimensions[.leading]
+            }
+
+            Spacer(minLength: 8)
+
+            Text(NativeTimeFormatter.shortLabel(for: record.date))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, isSelecting ? 16 : 10)
+        .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private var directionIcon: String {
