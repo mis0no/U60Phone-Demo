@@ -177,7 +177,7 @@ struct CallsView: View {
                         }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease")
-                            .foregroundStyle(filterMode == .all ? .primary : .blue)
+                            .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
                     }
                 }
             }

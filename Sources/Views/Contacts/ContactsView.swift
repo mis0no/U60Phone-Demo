@@ -123,7 +123,7 @@ struct ContactsView: View {
                         }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease")
-                            .foregroundStyle(selectedGroup == "所有联系人" ? .primary : .blue)
+                            .foregroundStyle(selectedGroup == "所有联系人" ? Color.primary : Color.blue)
                     }
                 }
 
