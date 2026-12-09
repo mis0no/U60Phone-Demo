@@ -8,6 +8,40 @@ struct ContactAvatarView: View {
     var style: AvatarStyle = .slate
     var size: CGFloat = 44
     var roundedSquare: Bool = false
+    var isUnknownCaller: Bool = false
+    var useUnifiedFlatContactStyle: Bool = false
+
+    /// 便捷构造：与联系人名片 100% 同步的统一头像（有图展示原图，无图展示统一扁平灰紫圆盘 + 标准英文双首字母/中文姓氏单字）
+    init(contact: PhoneContact, size: CGFloat = 44) {
+        self.initials = contact.resolvedMonogram
+        self.symbol = nil
+        self.imageData = contact.avatarImageData
+        self.style = .slate
+        self.size = size
+        self.roundedSquare = (contact.avatarImageData != nil)
+        self.isUnknownCaller = false
+        self.useUnifiedFlatContactStyle = true
+    }
+
+    init(
+        initials: String,
+        symbol: String? = nil,
+        imageData: Data? = nil,
+        style: AvatarStyle = .slate,
+        size: CGFloat = 44,
+        roundedSquare: Bool = false,
+        isUnknownCaller: Bool = false,
+        useUnifiedFlatContactStyle: Bool = false
+    ) {
+        self.initials = initials
+        self.symbol = symbol
+        self.imageData = imageData
+        self.style = style
+        self.size = size
+        self.roundedSquare = roundedSquare
+        self.isUnknownCaller = isUnknownCaller
+        self.useUnifiedFlatContactStyle = useUnifiedFlatContactStyle
+    }
 
     var body: some View {
         let clipShape = AnyShape(
@@ -17,12 +51,43 @@ struct ContactAvatarView: View {
         )
 
         Group {
-            if let imageData, let uiImage = UIImage(data: imageData) {
+            if isUnknownCaller {
+                // 不在通讯录的陌生来电：直接调用苹果原生 SF Symbol person.crop.circle.fill（palette 模式 + 实测灰紫底色）
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(
+                        .white,
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.341, green: 0.333, blue: 0.376),
+                                Color(red: 0.235, green: 0.208, blue: 0.329)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: size, height: size)
+            } else if let imageData, let uiImage = UIImage(data: imageData) {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
                     .frame(width: size, height: size)
                     .clipShape(clipShape)
+            } else if useUnifiedFlatContactStyle {
+                // 通讯录无头像联系人：统一纯扁平灰紫圆盘（与联系人名片页一致）
+                ZStack {
+                    Circle()
+                        .fill(Color(red: 0.349, green: 0.357, blue: 0.451))
+
+                    Text(initials)
+                        .font(.system(size: initials.count >= 2 ? size * 0.38 : size * 0.43, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                .frame(width: size, height: size)
             } else {
                 ZStack {
                     clipShape
@@ -39,9 +104,21 @@ struct ContactAvatarView: View {
                             .font(.system(size: size * 0.42, weight: .semibold))
                             .foregroundStyle(.white)
                     } else if initials.isEmpty {
-                        Image(systemName: "person.fill")
-                            .font(.system(size: size * 0.50, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.92))
+                        Image(systemName: "person.crop.circle.fill")
+                            .resizable()
+                            .scaledToFit()
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(
+                                .white,
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.341, green: 0.333, blue: 0.376),
+                                        Color(red: 0.235, green: 0.208, blue: 0.329)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
                     } else {
                         Text(initials)
                             .font(.system(size: size * 0.40, weight: .semibold, design: .rounded))

@@ -78,6 +78,7 @@ struct MessagesView: View {
                                     // 轻点整行瞬间高亮并进入对话；长按呼出纯净气泡对话窗 + 4 项菜单；点预览窗直接展开全屏对话！
                                     NativeConversationPeekOverlay(
                                         conversation: conv,
+                                        isSelected: selectedConversationID == conv.id,
                                         highlightCornerRadius: 0,
                                         onTap: { openConversation(conv.id) },
                                         onCommitPreview: { openConversation(conv.id) },
@@ -285,6 +286,7 @@ struct MessagesView: View {
                 .overlay {
                     NativeConversationPeekOverlay(
                         conversation: conv,
+                        isSelected: selectedConversationID == conv.id,
                         highlightCornerRadius: 18,
                         onTap: { openConversation(conv.id) },
                         onCommitPreview: { openConversation(conv.id) },
@@ -307,6 +309,7 @@ struct MessagesView: View {
 /// 4. 轻点立即亮起 systemFill 选中高亮反馈，且不干扰 List 的左右 swipeActions
 private struct NativeConversationPeekOverlay: UIViewRepresentable {
     let conversation: SMSConversation
+    let isSelected: Bool
     let highlightCornerRadius: CGFloat
     let onTap: () -> Void
     let onCommitPreview: () -> Void
@@ -323,6 +326,7 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
         let view = PeekInteractiveView()
         view.backgroundColor = .clear
         view.highlightCornerRadius = highlightCornerRadius
+        view.updateSelectedState(isSelected, animated: false)
         view.onTap = {
             context.coordinator.parent.onTap()
         }
@@ -335,6 +339,7 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
     func updateUIView(_ uiView: PeekInteractiveView, context: Context) {
         context.coordinator.parent = self
         uiView.highlightCornerRadius = highlightCornerRadius
+        uiView.updateSelectedState(isSelected, animated: true)
         uiView.onTap = {
             context.coordinator.parent.onTap()
         }
@@ -349,6 +354,7 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
         }
 
         private let highlightLayer = UIView()
+        private var isPersistedSelected = false
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -373,6 +379,23 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
             highlightLayer.layer.cornerRadius = highlightCornerRadius
         }
 
+        /// 严格复刻原生信息 App 录屏：点击后高亮持续锁定贯穿整个推入动画，仅在从二级对话页返回后平滑渐隐
+        func updateSelectedState(_ selected: Bool, animated: Bool) {
+            let wasSelected = isPersistedSelected
+            isPersistedSelected = selected
+            if selected {
+                highlightLayer.alpha = 1
+            } else if wasSelected {
+                if animated {
+                    UIView.animate(withDuration: 0.28, delay: 0.04, options: .curveEaseOut) {
+                        self.highlightLayer.alpha = 0
+                    }
+                } else {
+                    highlightLayer.alpha = 0
+                }
+            }
+        }
+
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             super.touchesBegan(touches, with: event)
             highlightLayer.alpha = 1
@@ -380,26 +403,28 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             super.touchesEnded(touches, with: event)
+            guard !isPersistedSelected else { return }
             UIView.animate(withDuration: 0.18) {
-                self.highlightLayer.alpha = 0
+                if !self.isPersistedSelected {
+                    self.highlightLayer.alpha = 0
+                }
             }
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
             super.touchesCancelled(touches, with: event)
+            guard !isPersistedSelected else { return }
             UIView.animate(withDuration: 0.14) {
-                self.highlightLayer.alpha = 0
+                if !self.isPersistedSelected {
+                    self.highlightLayer.alpha = 0
+                }
             }
         }
 
         @objc private func handleTap() {
+            isPersistedSelected = true
             highlightLayer.alpha = 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-                self?.onTap?()
-                UIView.animate(withDuration: 0.18) {
-                    self?.highlightLayer.alpha = 0
-                }
-            }
+            onTap?()
         }
     }
 

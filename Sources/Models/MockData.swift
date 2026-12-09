@@ -212,6 +212,8 @@ enum MockData {
             ),
             PhoneContact(
                 name: "陈林",
+                givenName: "林",
+                familyName: "陈",
                 phoneNumber: "+86 186 8892 3104",
                 phoneNumbers: [
                     LabeledPhoneNumber(label: "手机", number: "+86 186 8892 3104"),
@@ -251,6 +253,8 @@ enum MockData {
             ),
             PhoneContact(
                 name: "Sitong Dong",
+                givenName: "Sitong",
+                familyName: "Dong",
                 phoneNumber: "130 5039 8583",
                 phoneNumbers: [
                     LabeledPhoneNumber(label: "手机", number: "130 5039 8583")
@@ -265,6 +269,8 @@ enum MockData {
             ),
             PhoneContact(
                 name: "Jianhua Guo",
+                givenName: "Jianhua",
+                familyName: "Guo",
                 phoneNumber: "+86 138 1776 8477",
                 phoneNumbers: [
                     LabeledPhoneNumber(label: "手机", number: "+86 138 1776 8477")
@@ -278,6 +284,8 @@ enum MockData {
             ),
             PhoneContact(
                 name: "林嘉欣",
+                givenName: "嘉欣",
+                familyName: "林",
                 phoneNumber: "+86 150 1129 4470",
                 phoneNumbers: [
                     LabeledPhoneNumber(label: "手机", number: "+86 150 1129 4470")
@@ -305,6 +313,8 @@ enum MockData {
             ),
             PhoneContact(
                 name: "顺丰小哥 · 张师傅",
+                givenName: "师傅",
+                familyName: "张",
                 phoneNumber: "+86 136 9182 0521",
                 phoneNumbers: [
                     LabeledPhoneNumber(label: "手机", number: "+86 136 9182 0521")

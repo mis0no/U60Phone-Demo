@@ -10,6 +10,7 @@ struct ContactsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
 
+    @State private var navPath: [PhoneContact] = []
     @State private var selectedGroup: String = "所有联系人"
     @State private var showingNewContactSheet: Bool = false
     @State private var sharePayload: SharePayload?
@@ -41,23 +42,17 @@ struct ContactsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             List {
-                // 使用原生 NavigationLink(value:) + 隐藏右箭头，获得 100% 原生 UIKit 整行点击亮起与返回渐隐反馈
+                // 使用原生 NavigationLink(value:) + 绑定 navPath 行高亮，点击瞬间亮起并持续至完整进入联系人名片页，返回后平滑渐隐
                 ForEach(groupedContacts, id: \.0) { letter, items in
                     Section {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, contact in
                             let isLast = index == items.count - 1
+                            let isRowSelected = navPath.last?.id == contact.id
                             NavigationLink(value: contact) {
                                 HStack(spacing: 14) {
-                                    ContactAvatarView(
-                                        initials: contact.avatarInitials,
-                                        symbol: contact.avatarSymbol,
-                                        imageData: contact.avatarImageData,
-                                        style: contact.avatarHue,
-                                        size: 40,
-                                        roundedSquare: contact.avatarImageData != nil
-                                    )
+                                    ContactAvatarView(contact: contact, size: 40)
                                     Text(contact.name)
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(.primary)
@@ -71,6 +66,8 @@ struct ContactsView: View {
                                 .padding(.vertical, 3)
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
+                            .listRowBackground(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
+                            .animation(.easeOut(duration: 0.28), value: isRowSelected)
                             // 规则 3：每组最后一个联系人到下一个首字母之间无横线
                             .listRowSeparator(.hidden, edges: .top)
                             .listRowSeparator(isLast ? .hidden : .visible, edges: .bottom)

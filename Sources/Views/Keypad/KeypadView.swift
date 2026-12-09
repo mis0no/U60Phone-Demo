@@ -109,9 +109,10 @@ struct KeypadView: View {
                                     .font(.system(size: 30, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 76, height: 76)
-                                    .glassEffect(.regular.tint(.green).interactive(), in: .circle)
+                                    .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
+                            .glassEffect(.regular.tint(.green).interactive(), in: .circle)
 
                             Group {
                                 if !dialedNumber.isEmpty {
@@ -146,15 +147,17 @@ struct KeypadView: View {
         }
     }
 
+    @ViewBuilder
     private func keypadCircleButton(digit: String, letters: String) -> some View {
-        Button {
+        // 将 .glassEffect(.regular.interactive(), in: .circle) 直接提升到 Button 外层，
+        // 且仅在 "0" 上挂载长按输入 "+" 手势，彻底消除其余 11 颗按键的手势冲突，连按稳定触发原生液态玻璃扩张高光
+        let baseButton = Button {
             Haptics.light()
             DTMFTonePlayer.play(for: digit)
             dialedNumber.append(digit)
         } label: {
             VStack(spacing: 0) {
                 if digit == "*" {
-                    // 按参考图 3 校准居中 6 芒星号：略小于右侧 31pt 井号，视觉重心完全一致
                     SixSpokeAsteriskShape()
                         .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
                         .frame(width: 18, height: 18)
@@ -172,20 +175,24 @@ struct KeypadView: View {
                 }
             }
             .frame(width: 76, height: 76)
-            .glassEffect(.regular.interactive(), in: .circle)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-                if digit == "0" {
+        .glassEffect(.regular.interactive(), in: .circle)
+
+        if digit == "0" {
+            baseButton.simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                     Haptics.medium()
                     if dialedNumber.hasSuffix("0") {
                         dialedNumber.removeLast()
                     }
                     dialedNumber.append("+")
                 }
-            }
-        )
+            )
+        } else {
+            baseButton
+        }
     }
 
     private func triggerCall() {

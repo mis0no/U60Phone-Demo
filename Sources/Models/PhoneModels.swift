@@ -28,6 +28,8 @@ struct LabeledPhoneNumber: Identifiable, Hashable {
 struct PhoneContact: Identifiable, Hashable {
     let id: UUID
     var name: String
+    var givenName: String?
+    var familyName: String?
     var phoneNumber: String
     var phoneNumbers: [LabeledPhoneNumber]
     var email: String?
@@ -44,6 +46,8 @@ struct PhoneContact: Identifiable, Hashable {
     init(
         id: UUID = UUID(),
         name: String,
+        givenName: String? = nil,
+        familyName: String? = nil,
         phoneNumber: String,
         phoneNumbers: [LabeledPhoneNumber]? = nil,
         email: String? = nil,
@@ -59,6 +63,8 @@ struct PhoneContact: Identifiable, Hashable {
     ) {
         self.id = id
         self.name = name
+        self.givenName = givenName
+        self.familyName = familyName
         self.phoneNumber = phoneNumber
         if let phoneNumbers, !phoneNumbers.isEmpty {
             self.phoneNumbers = phoneNumbers
@@ -79,6 +85,40 @@ struct PhoneContact: Identifiable, Hashable {
 
     var allPhoneNumbers: [LabeledPhoneNumber] {
         phoneNumbers.isEmpty ? [LabeledPhoneNumber(label: "手机", number: phoneNumber)] : phoneNumbers
+    }
+
+    /// 严格遵循 iOS 原生通讯录首字规则：
+    /// - 中文：取系统通讯录 Last Name（姓氏）栏单字
+    /// - 英文：取 First Name 与 Last Name 的首字母大写（如 Sitong Dong -> SD, Jianhua Guo -> JG）
+    var resolvedMonogram: String {
+        let fam = (familyName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let giv = (givenName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let firstFam = fam.first, Self.isCJK(firstFam) {
+            return String(firstFam)
+        }
+        if let firstGiv = giv.first, let firstFam = fam.first {
+            return (String(firstGiv) + String(firstFam)).uppercased()
+        }
+
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let first = clean.first, Self.isCJK(first) {
+            return String(first)
+        }
+        let words = clean.split(whereSeparator: \.isWhitespace).map(String.init)
+        if words.count >= 2, let w1 = words.first?.first, let w2 = words.last?.first {
+            return (String(w1) + String(w2)).uppercased()
+        }
+        if let first = clean.first {
+            return String(first).uppercased()
+        }
+        return avatarInitials
+    }
+
+    private static func isCJK(_ ch: Character) -> Bool {
+        ch.unicodeScalars.contains { scalar in
+            (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
+        }
     }
 
     var sortKey: String {

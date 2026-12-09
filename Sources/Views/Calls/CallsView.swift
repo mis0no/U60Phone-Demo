@@ -30,6 +30,7 @@ private struct CallContactSheetTarget: Identifiable {
 
 struct CallsView: View {
     @Environment(AppStore.self) private var store
+    @State private var navPath: [CallRecord] = []
     @State private var filterMode: CallFilterMode = .all
     @State private var isSelecting: Bool = false
     @State private var selectedIDs: Set<UUID> = []
@@ -52,7 +53,7 @@ struct CallsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             List {
                 Section {
                     if filteredRecords.isEmpty {
@@ -65,10 +66,11 @@ struct CallsView: View {
                         .listRowSeparator(.hidden)
                     } else {
                         ForEach(filteredRecords) { record in
-                            let matchedImage = store.contact(matching: record.phoneNumber)?.avatarImageData
+                            let matchedContact = store.contact(matching: record.phoneNumber)
+                            let isRowSelected = navPath.last?.id == record.id
                             CallRecordRow(
                                 record: record,
-                                avatarImageData: matchedImage,
+                                matchedContact: matchedContact,
                                 isSelecting: isSelecting,
                                 isSelected: selectedIDs.contains(record.id),
                                 onToggleSelect: {
@@ -83,6 +85,10 @@ struct CallsView: View {
                                 }
                             )
                             .listRowInsets(EdgeInsets())
+                            // 彻底去掉顶栏与第一条通话记录之间的最上侧横线，仅保留行间底部分隔线
+                            .listRowSeparator(.hidden, edges: .top)
+                            .listRowBackground(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
+                            .animation(.easeOut(duration: 0.28), value: isRowSelected)
                             // 严格复刻参考图 2 通话长按扩展菜单（除 Ask Siri 外全部保留并实装功能）
                             .contextMenu {
                                 Section {
@@ -377,7 +383,7 @@ private struct AddToExistingContactSheet: View {
 
 private struct CallRecordRow: View {
     let record: CallRecord
-    let avatarImageData: Data?
+    let matchedContact: PhoneContact?
     let isSelecting: Bool
     let isSelected: Bool
     let onToggleSelect: () -> Void
@@ -391,14 +397,12 @@ private struct CallRecordRow: View {
                 }
                 .foregroundStyle(.primary)
             } else {
-                // 使用原生 NavigationLink(value:) + 隐藏右箭头，点整行触发 100% 原生 UIKit 选中亮起与返回渐隐
                 NavigationLink(value: record) {
                     rowMainContent
                 }
                 .navigationLinkIndicatorVisibility(.hidden)
             }
 
-            // 右侧独立圆形系统蓝电话按钮（.borderless 独立响应拨号，不触发整行跳转）
             if !isSelecting {
                 Button(action: onCallTap) {
                     Image(systemName: "phone.fill")
@@ -421,14 +425,12 @@ private struct CallRecordRow: View {
                     .foregroundStyle(isSelected ? Color.blue : Color.secondary)
             }
 
-            ContactAvatarView(
-                initials: record.avatarInitials,
-                symbol: record.avatarSymbol,
-                imageData: avatarImageData,
-                style: record.avatarHue,
-                size: 43,
-                roundedSquare: avatarImageData != nil
-            )
+            // 与联系人名片 100% 同步：通讯录联系人展示统一头像/首字，陌生来电展示原生 person.crop.circle.fill
+            if let matchedContact {
+                ContactAvatarView(contact: matchedContact, size: 43)
+            } else {
+                ContactAvatarView(initials: "", isUnknownCaller: true, size: 43)
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {

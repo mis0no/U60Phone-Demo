@@ -148,7 +148,7 @@ struct ContactDetailView: View {
                 Circle()
                     .fill(.white.opacity(0.16))
 
-                Text(contact.avatarInitials.isEmpty ? String(contact.name.prefix(1)) : contact.avatarInitials)
+                Text(contact.resolvedMonogram)
                     .font(.system(size: 86, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.92))
                     .minimumScaleFactor(0.5)

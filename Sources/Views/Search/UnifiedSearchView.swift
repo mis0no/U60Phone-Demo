@@ -68,7 +68,6 @@ private struct UnifiedSearchContent: View {
     let onDismissSearch: () -> Void
 
     @State private var hasActivatedSearch = false
-    @State private var flashedRowID: UUID?
 
     private var query: String {
         store.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -108,18 +107,6 @@ private struct UnifiedSearchContent: View {
         }
     }
 
-    private func flashAndNavigate(_ id: UUID, action: @escaping () -> Void) {
-        flashedRowID = id
-        Task {
-            try? await Task.sleep(for: .milliseconds(90))
-            action()
-            try? await Task.sleep(for: .milliseconds(160))
-            withAnimation(.easeOut(duration: 0.16)) {
-                if flashedRowID == id { flashedRowID = nil }
-            }
-        }
-    }
-
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
@@ -137,22 +124,18 @@ private struct UnifiedSearchContent: View {
                         }
 
                         ForEach(Array(displayedCalls.enumerated()), id: \.element.id) { idx, record in
-                            let matchedImage = store.contact(matching: record.phoneNumber)?.avatarImageData
+                            let matchedContact = store.contact(matching: record.phoneNumber)
+                            let isRowSelected = selectedCallRecord?.id == record.id
                             HStack(spacing: 0) {
                                 Button {
-                                    flashAndNavigate(record.id) {
-                                        selectedCallRecord = record
-                                    }
+                                    selectedCallRecord = record
                                 } label: {
                                     HStack(spacing: 12) {
-                                        ContactAvatarView(
-                                            initials: record.avatarInitials,
-                                            symbol: record.avatarSymbol,
-                                            imageData: matchedImage,
-                                            style: record.avatarHue,
-                                            size: 40,
-                                            roundedSquare: matchedImage != nil
-                                        )
+                                        if let matchedContact {
+                                            ContactAvatarView(contact: matchedContact, size: 40)
+                                        } else {
+                                            ContactAvatarView(initials: "", isUnknownCaller: true, size: 40)
+                                        }
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(record.displayName)
                                                 .font(.body.weight(.semibold))
@@ -192,7 +175,8 @@ private struct UnifiedSearchContent: View {
                                 .buttonStyle(.borderless)
                                 .padding(.trailing, 16)
                             }
-                            .background(flashedRowID == record.id ? Color(uiColor: .systemFill) : Color.clear)
+                            .background(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
+                            .animation(.easeOut(duration: 0.28), value: isRowSelected)
 
                             if idx < displayedCalls.count - 1 {
                                 Divider().padding(.leading, 68)
@@ -210,12 +194,11 @@ private struct UnifiedSearchContent: View {
 
                         ForEach(Array(displayedConversations.enumerated()), id: \.element.id) { idx, conv in
                             let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
+                            let isRowSelected = selectedConversationID == conv.id
                             HStack(spacing: 0) {
                                 Button {
-                                    flashAndNavigate(conv.id) {
-                                        store.markConversationRead(conv.id)
-                                        selectedConversationID = conv.id
-                                    }
+                                    store.markConversationRead(conv.id)
+                                    selectedConversationID = conv.id
                                 } label: {
                                     HStack(spacing: 12) {
                                         ContactAvatarView(
@@ -262,7 +245,8 @@ private struct UnifiedSearchContent: View {
                                     .padding(.trailing, 16)
                                 }
                             }
-                            .background(flashedRowID == conv.id ? Color(uiColor: .systemFill) : Color.clear)
+                            .background(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
+                            .animation(.easeOut(duration: 0.28), value: isRowSelected)
 
                             if idx < displayedConversations.count - 1 {
                                 Divider().padding(.leading, 68)
@@ -279,21 +263,13 @@ private struct UnifiedSearchContent: View {
                         }
 
                         ForEach(Array(displayedContacts.enumerated()), id: \.element.id) { idx, contact in
+                            let isRowSelected = selectedContact?.id == contact.id
                             HStack(spacing: 0) {
                                 Button {
-                                    flashAndNavigate(contact.id) {
-                                        selectedContact = contact
-                                    }
+                                    selectedContact = contact
                                 } label: {
                                     HStack(spacing: 12) {
-                                        ContactAvatarView(
-                                            initials: contact.avatarInitials,
-                                            symbol: contact.avatarSymbol,
-                                            imageData: contact.avatarImageData,
-                                            style: contact.avatarHue,
-                                            size: 38,
-                                            roundedSquare: contact.avatarImageData != nil
-                                        )
+                                        ContactAvatarView(contact: contact, size: 38)
                                         Text(contact.name)
                                             .font(.body.weight(.medium))
                                             .foregroundStyle(.primary)
@@ -324,7 +300,8 @@ private struct UnifiedSearchContent: View {
                                 .buttonStyle(.borderless)
                                 .padding(.trailing, 16)
                             }
-                            .background(flashedRowID == contact.id ? Color(uiColor: .systemFill) : Color.clear)
+                            .background(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
+                            .animation(.easeOut(duration: 0.28), value: isRowSelected)
 
                             if idx < displayedContacts.count - 1 {
                                 Divider().padding(.leading, 66)

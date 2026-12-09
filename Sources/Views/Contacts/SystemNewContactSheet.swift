@@ -71,6 +71,8 @@ struct SystemNewContactSheet: UIViewControllerRepresentable {
 
             let created = PhoneContact(
                 name: displayName,
+                givenName: contact.givenName.isEmpty ? nil : contact.givenName,
+                familyName: contact.familyName.isEmpty ? nil : contact.familyName,
                 phoneNumber: primaryPhone,
                 phoneNumbers: labeledNumbers.isEmpty ? [LabeledPhoneNumber(label: "手机", number: primaryPhone)] : labeledNumbers,
                 email: email,
