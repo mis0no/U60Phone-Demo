@@ -3,15 +3,34 @@ import UIKit
 
 struct ContactDetailView: View {
     @Environment(AppStore.self) private var store
-    let contactID: UUID
+    let contactID: UUID?
+    let fallbackContact: PhoneContact?
 
-    private var contact: PhoneContact? {
-        store.contacts.first(where: { $0.id == contactID })
+    init(contactID: UUID) {
+        self.contactID = contactID
+        self.fallbackContact = nil
+    }
+
+    init(contact: PhoneContact) {
+        self.contactID = contact.id
+        self.fallbackContact = contact
+    }
+
+    private var resolvedContact: PhoneContact? {
+        if let id = contactID, let found = store.contacts.first(where: { $0.id == id }) {
+            return found
+        }
+        return fallbackContact
+    }
+
+    private var isStoredInContacts: Bool {
+        guard let id = contactID else { return false }
+        return store.contacts.contains(where: { $0.id == id })
     }
 
     var body: some View {
         Group {
-            if let contact {
+            if let contact = resolvedContact {
                 ScrollView {
                     VStack(spacing: 20) {
                         // 顶部原生渐变海报头
@@ -58,7 +77,7 @@ struct ContactDetailView: View {
                                         symbol: contact.isFavorite ? "star.fill" : "star",
                                         tint: contact.isFavorite ? .orange : nil
                                     ) {
-                                        toggleFavorite(contact.id)
+                                        toggleFavorite(contact)
                                     }
                                 }
                             }
@@ -84,6 +103,7 @@ struct ContactDetailView: View {
                                         .foregroundStyle(.blue)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
 
@@ -141,14 +161,19 @@ struct ContactDetailView: View {
         .buttonStyle(.plain)
     }
 
-    private func toggleFavorite(_ id: UUID) {
-        if let idx = store.contacts.firstIndex(where: { $0.id == id }) {
-            Haptics.light()
+    private func toggleFavorite(_ contact: PhoneContact) {
+        Haptics.light()
+        if let idx = store.contacts.firstIndex(where: { $0.id == contact.id }) {
             store.contacts[idx].isFavorite.toggle()
             store.showToast(
                 store.contacts[idx].isFavorite ? "已添加到个人收藏" : "已从个人收藏移除",
                 symbol: "star.fill"
             )
+        } else if !isStoredInContacts {
+            var added = contact
+            added.isFavorite = true
+            store.contacts.append(added)
+            store.showToast("已保存并添加到个人收藏", symbol: "star.fill")
         }
     }
 }

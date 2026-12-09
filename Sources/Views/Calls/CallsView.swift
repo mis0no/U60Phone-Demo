@@ -7,14 +7,21 @@ enum CallFilterMode: String, CaseIterable {
 }
 
 enum CallLayoutStyle: String, CaseIterable {
-    case unified = "统一布局"
-    case classic = "经典列表"
+    case ios27 = "iOS 27 新布局"
+    case classic = "经典布局"
+
+    var subtitle: String {
+        switch self {
+        case .ios27: return "点击整行看详情，右侧圆钮直拨"
+        case .classic: return "点击整行直拨，右侧 i 看详情"
+        }
+    }
 }
 
 struct CallsView: View {
     @Environment(AppStore.self) private var store
     @State private var filterMode: CallFilterMode = .all
-    @State private var layoutStyle: CallLayoutStyle = .unified
+    @State private var layoutStyle: CallLayoutStyle = .ios27
     @State private var selectedRecord: CallRecord?
 
     private var filteredRecords: [CallRecord] {
@@ -31,7 +38,7 @@ struct CallsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if layoutStyle == .unified && !store.favoriteContacts.isEmpty && filterMode == .all {
+                if layoutStyle == .ios27 && !store.favoriteContacts.isEmpty && filterMode == .all {
                     favoritesSection
                 }
 
@@ -40,7 +47,7 @@ struct CallsView: View {
                         ContentUnavailableView(
                             filterMode == .missed ? "无未接来电" : "暂无通话记录",
                             systemImage: "phone.fill",
-                            description: Text("点击右上角测试按钮可体验模拟来电，或前往拨号键盘呼出。")
+                            description: Text("点击左上角可体验模拟来电，或前往拨号键盘呼出。")
                         )
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -48,7 +55,7 @@ struct CallsView: View {
                         ForEach(filteredRecords) { record in
                             CallRecordRow(
                                 record: record,
-                                showsAvatar: layoutStyle == .unified,
+                                layoutStyle: layoutStyle,
                                 onCallTap: {
                                     store.startOutgoingCall(
                                         name: record.displayName,
@@ -70,7 +77,7 @@ struct CallsView: View {
                         }
                     }
                 } header: {
-                    if layoutStyle == .unified {
+                    if layoutStyle == .ios27 {
                         HStack {
                             Text(filterMode == .all ? "最近通话" : filterMode.rawValue)
                                 .font(.headline)
@@ -99,10 +106,12 @@ struct CallsView: View {
                     }
                 }
 
+                // 单层原生 Toolbar 液态玻璃胶囊（inToolbar: true 避免玻璃叠玻璃）
                 ToolbarItem(placement: .topBarTrailing) {
                     GatewayStatusPillButton(
                         latencyMs: store.gateway.relayLatencyMs,
-                        imsRegistered: store.gateway.imsRegistered
+                        imsRegistered: store.gateway.imsRegistered,
+                        inToolbar: true
                     ) {
                         store.showingDeviceSheet = true
                     }
@@ -129,7 +138,10 @@ struct CallsView: View {
                         Section("视图布局") {
                             ForEach(CallLayoutStyle.allCases, id: \.self) { style in
                                 Button {
-                                    withAnimation { layoutStyle = style }
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                        layoutStyle = style
+                                    }
+                                    store.showToast("已切换为\(style.rawValue)：\(style.subtitle)", symbol: "rectangle.stack.fill")
                                 } label: {
                                     if layoutStyle == style {
                                         Label(style.rawValue, systemImage: "checkmark")
@@ -225,18 +237,18 @@ struct CallsView: View {
 
 private struct CallRecordRow: View {
     let record: CallRecord
-    let showsAvatar: Bool
+    let layoutStyle: CallLayoutStyle
     let onCallTap: () -> Void
     let onInfoTap: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            if showsAvatar {
+            if layoutStyle == .ios27 {
                 ContactAvatarView(
                     initials: record.avatarInitials,
                     symbol: record.avatarSymbol,
                     style: record.avatarHue,
-                    size: 42
+                    size: 40
                 )
             } else {
                 Image(systemName: directionIcon)
@@ -260,13 +272,13 @@ private struct CallRecordRow: View {
                 }
 
                 HStack(spacing: 5) {
-                    if showsAvatar {
+                    if layoutStyle == .ios27 {
                         Image(systemName: directionIcon)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(record.direction == .missed ? .red : .secondary)
                     }
 
-                    Text("\(record.simLabel) · \(record.region)")
+                    Text("\(record.region)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -282,24 +294,44 @@ private struct CallRecordRow: View {
                 }
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 8)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Text(NativeTimeFormatter.shortLabel(for: record.date))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 
-                Button(action: onInfoTap) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.tint)
+                if layoutStyle == .ios27 {
+                    // iOS 26/27 新版右侧圆形电话按钮（点击直接拨打）
+                    Button(action: onCallTap) {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.blue)
+                            .frame(width: 36, height: 36)
+                            .background(Color(uiColor: .secondarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    // 经典视图右侧 i 详情按钮
+                    Button(action: onInfoTap) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.blue)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture(perform: onCallTap)
+        .onTapGesture {
+            if layoutStyle == .ios27 {
+                onInfoTap()
+            } else {
+                onCallTap()
+            }
+        }
     }
 
     private var directionIcon: String {

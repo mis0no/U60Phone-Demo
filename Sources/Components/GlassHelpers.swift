@@ -70,29 +70,64 @@ struct GlassToastBanner: View {
     }
 }
 
-/// 顶部导航栏右侧轻量级 U60 Pro 信号状态胶囊
+/// 顶部导航栏/状态胶囊：在 Toolbar 中时完全交由系统渲染单层液态玻璃，避免玻璃叠玻璃
 struct GatewayStatusPillButton: View {
     let latencyMs: Int
     let imsRegistered: Bool
+    var inToolbar: Bool = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(imsRegistered ? Color.green : Color.orange)
-                    .frame(width: 7, height: 7)
-                Text("联通")
-                    .font(.caption.weight(.semibold))
-                Text("\(latencyMs)ms")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+        if inToolbar {
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(imsRegistered ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text("联通")
+                        .font(.caption.weight(.semibold))
+                    Text("\(latencyMs)ms")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+        } else {
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(imsRegistered ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text("联通")
+                        .font(.caption.weight(.semibold))
+                    Text("\(latencyMs)ms")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
+/// 严格对齐 iOS 27 系统电话拨号盘左下角居中 6 芒星号
+struct SixSpokeAsteriskShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = min(rect.width, rect.height) * 0.48
+        let angles: [Double] = [-90, -30, 30]
+        for deg in angles {
+            let rad = deg * .pi / 180.0
+            let dx = CGFloat(cos(rad)) * radius
+            let dy = CGFloat(sin(rad)) * radius
+            path.move(to: CGPoint(x: center.x - dx, y: center.y - dy))
+            path.addLine(to: CGPoint(x: center.x + dx, y: center.y + dy))
+        }
+        return path
     }
 }
 

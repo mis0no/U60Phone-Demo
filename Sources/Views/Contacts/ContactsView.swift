@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ContactsView: View {
     @Environment(AppStore.self) private var store
-    @State private var selectedContact: PhoneContact?
 
     private var groupedContacts: [(String, [PhoneContact])] {
         let grouped = Dictionary(grouping: store.contacts, by: \.sortKey)
@@ -18,7 +17,7 @@ struct ContactsView: View {
     var body: some View {
         NavigationStack {
             List {
-                // 我的名片（家中 U60 Pro 联通卡）
+                // 我的名片（家中 U60 Pro 联通卡，整行全局可点）
                 Section {
                     Button {
                         store.showingDeviceSheet = true
@@ -53,17 +52,17 @@ struct ContactsView: View {
                                 .foregroundStyle(.tertiary)
                         }
                         .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
 
-                // 分字母联系人列表
+                // 分字母联系人列表：改用原生 NavigationLink 保证整行任意位置均可点击并带系统高亮
                 ForEach(groupedContacts, id: \.0) { letter, items in
                     Section(header: Text(letter)) {
                         ForEach(items) { contact in
-                            Button {
-                                selectedContact = contact
-                            } label: {
+                            NavigationLink(value: contact) {
                                 HStack(spacing: 12) {
                                     ContactAvatarView(
                                         initials: contact.avatarInitials,
@@ -88,8 +87,9 @@ struct ContactsView: View {
                                             .foregroundStyle(.yellow)
                                     }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -98,17 +98,19 @@ struct ContactsView: View {
             .navigationTitle("通讯录")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
+                // 单层原生 Toolbar 液态玻璃胶囊（inToolbar: true 消除玻璃叠玻璃）
                 ToolbarItem(placement: .topBarTrailing) {
                     GatewayStatusPillButton(
                         latencyMs: store.gateway.relayLatencyMs,
-                        imsRegistered: store.gateway.imsRegistered
+                        imsRegistered: store.gateway.imsRegistered,
+                        inToolbar: true
                     ) {
                         store.showingDeviceSheet = true
                     }
                 }
             }
-            .navigationDestination(item: $selectedContact) { contact in
-                ContactDetailView(contactID: contact.id)
+            .navigationDestination(for: PhoneContact.self) { contact in
+                ContactDetailView(contact: contact)
             }
         }
     }

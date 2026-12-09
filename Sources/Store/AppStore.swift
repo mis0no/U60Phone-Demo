@@ -56,6 +56,22 @@ final class AppStore {
         }
     }
 
+    func resolveContact(for conversation: SMSConversation) -> PhoneContact {
+        if let existing = contact(matching: conversation.phoneNumber) {
+            return existing
+        }
+        return PhoneContact(
+            name: conversation.senderName,
+            phoneNumber: conversation.phoneNumber,
+            region: conversation.isServiceSender ? "官方服务号" : "中国联通短信",
+            avatarInitials: conversation.avatarInitials,
+            avatarSymbol: conversation.avatarSymbol,
+            avatarHue: conversation.avatarHue,
+            isFavorite: false,
+            notes: "来自家中 U60 Pro 联通卡同步"
+        )
+    }
+
     static func normalizeDigits(_ raw: String) -> String {
         raw.filter(\.isNumber)
     }
@@ -275,7 +291,9 @@ final class AppStore {
             isFromMe: true,
             deliveryStatus: "已通过联通 SMS 发送"
         )
-        conversations[idx].messages.append(outgoing)
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+            conversations[idx].messages.append(outgoing)
+        }
         let targetPhone = conversations[idx].phoneNumber
 
         // 把最新对话置顶到非置顶区首位
@@ -293,7 +311,7 @@ final class AppStore {
             } else {
                 replyText = "收到！这条短信也是通过家中 U60 Pro 联通卡实时同步过来的。"
             }
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) {
                 conversations[currentIdx].messages.append(
                     SMSMessage(text: replyText, date: Date(), isFromMe: false)
                 )

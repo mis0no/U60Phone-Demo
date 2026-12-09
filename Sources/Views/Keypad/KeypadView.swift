@@ -19,19 +19,18 @@ struct KeypadView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // 顶部线路状态小胶囊
+                // 仅保留顶部单层状态胶囊，去掉冗余文字提示
                 GatewayStatusPillButton(
                     latencyMs: store.gateway.relayLatencyMs,
-                    imsRegistered: store.gateway.imsRegistered
+                    imsRegistered: store.gateway.imsRegistered,
+                    inToolbar: false
                 ) {
                     store.showingDeviceSheet = true
                 }
-                .padding(.top, 8)
+                .padding(.top, 6)
 
-                Spacer(minLength: 16)
-
-                // 号码大字显示区（还原 iOS 原生拨号盘排版）
-                VStack(spacing: 8) {
+                // 号码显示与动态匹配区（紧凑高度，使整个拨号键盘整体上移对齐 iOS 27 参考图 3）
+                VStack(spacing: 6) {
                     Text(dialedNumber.isEmpty ? " " : formattedDisplay(dialedNumber))
                         .font(.system(size: 36, weight: .regular, design: .default))
                         .monospacedDigit()
@@ -73,18 +72,18 @@ struct KeypadView: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.blue)
                     } else {
-                        Text("中国联通主叫 · 经香港阿里云直通")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        // 空态占位不展示文字，保持与系统拨号盘一致的纯净留白
+                        Color.clear
+                            .frame(height: 18)
                     }
                 }
-                .frame(height: 82)
+                .frame(height: 76)
+                .padding(.top, 18)
+                .padding(.bottom, 12)
 
-                Spacer(minLength: 14)
-
-                // iOS 27 液态玻璃 12 键拨号矩阵
+                // 上移对齐系统拨号盘高度的 12 键液态玻璃矩阵
                 GlassEffectContainer(spacing: 18) {
-                    VStack(spacing: 15) {
+                    VStack(spacing: 14) {
                         ForEach(keys.indices, id: \.self) { rowIndex in
                             HStack(spacing: 22) {
                                 ForEach(keys[rowIndex], id: \.digit) { item in
@@ -133,11 +132,12 @@ struct KeypadView: View {
                                 }
                             }
                         }
-                        .padding(.top, 4)
+                        .padding(.top, 6)
                     }
                 }
 
-                Spacer(minLength: 20)
+                // 底部留出系统原生的呼吸空间（使整体视觉重心严格匹配参考图 3）
+                Spacer(minLength: 56)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemBackground))
@@ -151,9 +151,17 @@ struct KeypadView: View {
             dialedNumber.append(digit)
         } label: {
             VStack(spacing: 0) {
-                Text(digit)
-                    .font(.system(size: 34, weight: .regular))
-                    .foregroundStyle(.primary)
+                if digit == "*" {
+                    // 按参考图 3 精确重绘居中 6 芒星号，视觉体量与右侧 # 保持一致
+                    SixSpokeAsteriskShape()
+                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .frame(width: 22, height: 22)
+                } else {
+                    Text(digit)
+                        .font(.system(size: digit == "#" ? 30 : 34, weight: .regular))
+                        .foregroundStyle(.primary)
+                }
+
                 if !letters.isEmpty {
                     Text(letters)
                         .font(.system(size: 10, weight: .bold))
@@ -180,7 +188,6 @@ struct KeypadView: View {
 
     private func triggerCall() {
         if dialedNumber.isEmpty {
-            // 原生行为：空输入时点一次拨号键自动填回最近一次拨出号码
             if let lastOut = store.callRecords.first(where: { $0.direction == .outgoing }) {
                 Haptics.light()
                 dialedNumber = lastOut.phoneNumber

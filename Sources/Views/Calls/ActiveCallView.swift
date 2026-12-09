@@ -321,9 +321,15 @@ struct ActiveCallView: View {
                                 store.activeCall?.dtmfEntered.append(digit)
                             } label: {
                                 VStack(spacing: 0) {
-                                    Text(digit)
-                                        .font(.system(size: 30, weight: .regular))
-                                        .foregroundStyle(.white)
+                                    if digit == "*" {
+                                        SixSpokeAsteriskShape()
+                                            .stroke(Color.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                                            .frame(width: 20, height: 20)
+                                    } else {
+                                        Text(digit)
+                                            .font(.system(size: digit == "#" ? 27 : 30, weight: .regular))
+                                            .foregroundStyle(.white)
+                                    }
                                     if !letters.isEmpty {
                                         Text(letters)
                                             .font(.system(size: 9, weight: .semibold))

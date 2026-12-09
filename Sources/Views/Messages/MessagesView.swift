@@ -12,6 +12,7 @@ struct MessagesView: View {
     @State private var filterMode: MessageFilterMode = .all
     @State private var selectedConversationID: UUID?
     @State private var showingNewMessageSheet = false
+    @State private var tabBarVisibility: Visibility = .visible
 
     private var pinnedConversations: [SMSConversation] {
         guard filterMode == .all else { return [] }
@@ -19,18 +20,16 @@ struct MessagesView: View {
     }
 
     private var listConversations: [SMSConversation] {
-        let base: [SMSConversation]
         switch filterMode {
         case .all:
-            base = store.conversations.filter { !$0.isPinned }
+            return store.conversations.filter { !$0.isPinned }
         case .otp:
-            base = store.conversations.filter { $0.latestVerificationCode != nil }
+            return store.conversations.filter { $0.latestVerificationCode != nil }
         case .unread:
-            base = store.conversations.filter { $0.unreadCount > 0 }
+            return store.conversations.filter { $0.unreadCount > 0 }
         case .known:
-            base = store.conversations.filter { !$0.isServiceSender }
+            return store.conversations.filter { !$0.isServiceSender }
         }
-        return base
     }
 
     var body: some View {
@@ -69,10 +68,10 @@ struct MessagesView: View {
                     } else {
                         ForEach(listConversations) { conv in
                             ConversationRow(conversation: conv)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
-                                    store.markConversationRead(conv.id)
-                                    selectedConversationID = conv.id
+                                    openConversation(conv.id)
                                 }
                                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                     Button {
@@ -103,6 +102,16 @@ struct MessagesView: View {
             .listStyle(.plain)
             .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
             .navigationBarTitleDisplayMode(.large)
+            // 父级视图统一管理底栏显隐，返回瞬间在 onAppear 零延迟恢复底栏
+            .toolbar(tabBarVisibility, for: .tabBar)
+            .onAppear {
+                if tabBarVisibility != .visible {
+                    tabBarVisibility = .visible
+                }
+            }
+            .onChange(of: selectedConversationID) { _, newValue in
+                tabBarVisibility = (newValue == nil) ? .visible : .hidden
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
@@ -150,10 +159,16 @@ struct MessagesView: View {
             }
             .sheet(isPresented: $showingNewMessageSheet) {
                 NewMessageSheet { openedID in
-                    selectedConversationID = openedID
+                    openConversation(openedID)
                 }
             }
         }
+    }
+
+    private func openConversation(_ id: UUID) {
+        store.markConversationRead(id)
+        tabBarVisibility = .hidden
+        selectedConversationID = id
     }
 
     private func otpBannerCard(sender: String, code: String, date: Date, conversationID: UUID) -> some View {
@@ -180,8 +195,7 @@ struct MessagesView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture {
-                store.markConversationRead(conversationID)
-                selectedConversationID = conversationID
+                openConversation(conversationID)
             }
 
             Spacer()
@@ -210,8 +224,7 @@ struct MessagesView: View {
         ) {
             ForEach(pinnedConversations) { conv in
                 Button {
-                    store.markConversationRead(conv.id)
-                    selectedConversationID = conv.id
+                    openConversation(conv.id)
                 } label: {
                     VStack(spacing: 7) {
                         ZStack(alignment: .topTrailing) {
@@ -258,7 +271,6 @@ private struct ConversationRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            // 原生未读蓝色圆点（占位保证对齐）
             Circle()
                 .fill(conversation.unreadCount > 0 ? Color.blue : Color.clear)
                 .frame(width: 10, height: 10)
