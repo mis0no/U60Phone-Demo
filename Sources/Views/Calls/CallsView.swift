@@ -429,7 +429,7 @@ private struct CallRecordRow: View {
             if let matchedContact {
                 ContactAvatarView(contact: matchedContact, size: 43)
             } else {
-                ContactAvatarView(initials: "", isUnknownCaller: true, size: 43)
+                ContactAvatarView(initials: "", size: 43, isUnknownCaller: true)
             }
 
             VStack(alignment: .leading, spacing: 4) {

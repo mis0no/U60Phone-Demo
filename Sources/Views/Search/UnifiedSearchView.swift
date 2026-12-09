@@ -134,7 +134,7 @@ private struct UnifiedSearchContent: View {
                                         if let matchedContact {
                                             ContactAvatarView(contact: matchedContact, size: 40)
                                         } else {
-                                            ContactAvatarView(initials: "", isUnknownCaller: true, size: 40)
+                                            ContactAvatarView(initials: "", size: 40, isUnknownCaller: true)
                                         }
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(record.displayName)
