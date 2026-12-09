@@ -38,12 +38,11 @@ struct KeypadView: View {
                 VStack(spacing: 17) {
                     KeypadDigitGrid(
                         onDigit: { digit in
-                            Haptics.light()
+                            // 已按要求取消拨号键盘马达震动，仅保留原生 DTMF 键音与零延迟入屏
                             DTMFTonePlayer.play(for: digit)
                             dialState.dialedNumber.append(digit)
                         },
                         onLongPressZero: {
-                            Haptics.medium()
                             if dialState.dialedNumber.hasSuffix("0") {
                                 dialState.dialedNumber.removeLast()
                             }
@@ -66,9 +65,6 @@ struct KeypadView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemBackground))
-            .onAppear {
-                Haptics.prepareKeypad()
-            }
         }
     }
 
@@ -183,14 +179,15 @@ private struct KeypadDigitGrid: View {
 }
 
 /// 1:1 复刻 iOS 原生电话拨号盘（TelephonyUI TPNumberPadButton）触控物理机制：
-/// - 公开 SwiftUI .buttonStyle(.glass) 需按住 ~100ms 以上才开始形变，快速轻点（30-60ms）会被系统提前打断只剩闪白；
-/// - 本组件保留真实 iOS 27 .glassEffect(.regular, in: .circle) 光学折射材质，同时在 touchDown（0ms）立即驱动
-///   带最小 75ms 峰值保持的独立弹性形变（1.0 -> 1.11 膨胀高光 -> 0.48 阻尼果冻回弹至 1.0），
-///   确保 10/10 次极速轻点与高速连按不同号码均 100% 稳定触发完整液态玻璃形变回弹！
-private struct KeypadGlassDigitButton: View {
+/// - 直连 UIKit UIView.touchesBegan 0ms 跟手触发，无马达震动，保留真实 iOS 27 .glassEffect(.regular, in: .circle)；
+/// - 调顺滑的液态玻璃膨胀-回弹曲线（0.13s/0.78 顺滑膨胀 + 85ms 峰值保持 + 0.36s/0.62 丝滑回弹），
+///   同时复用于「拨号键盘页」与「通话中拨号键盘页」。
+struct KeypadGlassDigitButton: View {
     @Environment(\.colorScheme) private var colorScheme
     let digit: String
     let letters: String
+    var buttonSize: CGFloat = 76
+    var forceWhiteForeground: Bool = false
     let onTouchDown: () -> Void
     let onLongPressZero: (() -> Void)?
 
@@ -200,6 +197,10 @@ private struct KeypadGlassDigitButton: View {
     @State private var releaseTask: Task<Void, Never>?
     @State private var longPressTask: Task<Void, Never>?
 
+    private var isDarkAppearance: Bool {
+        forceWhiteForeground || colorScheme == .dark
+    }
+
     var body: some View {
         ZStack {
             // 真实 iOS 27 Liquid Glass 光学材质圆盘
@@ -207,10 +208,10 @@ private struct KeypadGlassDigitButton: View {
                 .fill(.clear)
                 .glassEffect(.regular, in: .circle)
 
-            // 按下瞬间的液态玻璃内部高光漫射（对齐原生录屏的亮起膨胀感）
+            // 按下瞬间的液态玻璃内部高光漫射
             Circle()
                 .fill(
-                    colorScheme == .dark
+                    isDarkAppearance
                         ? Color.white.opacity(isSwollen ? 0.24 : 0.0)
                         : Color.black.opacity(isSwollen ? 0.09 : 0.0)
                 )
@@ -218,33 +219,33 @@ private struct KeypadGlassDigitButton: View {
             // 高光边缘镜面微亮
             Circle()
                 .stroke(
-                    Color.white.opacity(isSwollen ? (colorScheme == .dark ? 0.42 : 0.78) : 0.0),
+                    Color.white.opacity(isSwollen ? (isDarkAppearance ? 0.42 : 0.78) : 0.0),
                     lineWidth: 1.2
                 )
 
             VStack(spacing: 0) {
                 if digit == "*" {
                     SixSpokeAsteriskShape()
-                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
-                        .frame(width: 18, height: 18)
+                        .stroke(forceWhiteForeground ? Color.white : Color.primary, style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
+                        .frame(width: buttonSize >= 76 ? 18 : 17, height: buttonSize >= 76 ? 18 : 17)
                 } else {
                     Text(digit)
-                        .font(.system(size: digit == "#" ? 31 : 34, weight: .regular))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: digit == "#" ? (buttonSize >= 76 ? 31 : 28) : (buttonSize >= 76 ? 34 : 30), weight: .regular))
+                        .foregroundStyle(forceWhiteForeground ? Color.white : Color.primary)
                 }
 
                 if !letters.isEmpty {
                     Text(letters)
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(1.6)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: buttonSize >= 76 ? 10 : 9, weight: .bold))
+                        .tracking(buttonSize >= 76 ? 1.6 : 1.4)
+                        .foregroundStyle(forceWhiteForeground ? Color.white.opacity(0.76) : Color.secondary)
                 }
             }
         }
-        .frame(width: 76, height: 76)
-        .scaleEffect(isSwollen ? 1.11 : 1.0)
+        .frame(width: buttonSize, height: buttonSize)
+        .scaleEffect(isSwollen ? 1.10 : 1.0)
         .overlay {
-            // 直连 UIKit UIView.touchesBegan（绕过 SwiftUI DragGesture 手势仲裁延迟，120Hz 首帧 0ms 响应）
+            // 直连 UIKit UIView.touchesBegan（120Hz 首帧 0ms 跟手触发）
             ZeroLatencyTouchSensor(
                 onTouchDown: { triggerTouchDown() },
                 onTouchUp: { _ in triggerTouchUp() }
@@ -262,8 +263,8 @@ private struct KeypadGlassDigitButton: View {
         longPressTask?.cancel()
         touchDownAt = Date()
 
-        // 先驱动 0ms 极速膨胀动画（response 0.075s，首帧即起跳跟手），再触发预热震动与异步键音
-        withAnimation(.spring(response: 0.075, dampingFraction: 0.72)) {
+        // 0ms 首帧起跳 + 顺滑饱满的液态玻璃膨胀曲线
+        withAnimation(.spring(response: 0.13, dampingFraction: 0.78)) {
             isSwollen = true
         }
         onTouchDown()
@@ -282,23 +283,23 @@ private struct KeypadGlassDigitButton: View {
         longPressTask?.cancel()
         releaseTask?.cancel()
 
-        // 48ms 紧凑峰值保持，既保证极速轻点有饱满膨胀感，又做到抬手立刻利落回弹
+        // 85ms 柔顺峰值保持 + 0.36s/0.62 丝滑液态玻璃回弹（不再急促）
         let elapsedMs = Date().timeIntervalSince(touchDownAt) * 1000
-        let remainingMs = max(0, 48 - elapsedMs)
+        let remainingMs = max(0, 85 - elapsedMs)
 
         releaseTask = Task {
             if remainingMs > 2 {
                 try? await Task.sleep(for: .milliseconds(Int(remainingMs)))
             }
             guard !Task.isCancelled, !isTouching else { return }
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.52)) {
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.62)) {
                 isSwollen = false
             }
         }
     }
 }
 
-/// 绿色拨号键同样采用直连 UIKit touchesBegan 0ms 跟手触发 + 利落果冻回弹
+/// 绿色拨号键同样采用直连 UIKit touchesBegan 0ms 跟手触发 + 丝滑液态玻璃回弹
 private struct KeypadCallGlassButton: View {
     let onCall: () -> Void
 
@@ -329,7 +330,7 @@ private struct KeypadCallGlassButton: View {
                     isTouching = true
                     releaseTask?.cancel()
                     touchDownAt = Date()
-                    withAnimation(.spring(response: 0.075, dampingFraction: 0.72)) {
+                    withAnimation(.spring(response: 0.13, dampingFraction: 0.78)) {
                         isSwollen = true
                     }
                 },
@@ -339,14 +340,14 @@ private struct KeypadCallGlassButton: View {
                         onCall()
                     }
                     let elapsedMs = Date().timeIntervalSince(touchDownAt) * 1000
-                    let remainingMs = max(0, 48 - elapsedMs)
+                    let remainingMs = max(0, 85 - elapsedMs)
                     releaseTask?.cancel()
                     releaseTask = Task {
                         if remainingMs > 2 {
                             try? await Task.sleep(for: .milliseconds(Int(remainingMs)))
                         }
                         guard !Task.isCancelled, !isTouching else { return }
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.52)) {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.62)) {
                             isSwollen = false
                         }
                     }
@@ -405,7 +406,6 @@ private struct KeypadBackspaceSlot: View {
         Group {
             if !dialState.dialedNumber.isEmpty {
                 Button {
-                    Haptics.light()
                     dialState.dialedNumber.removeLast()
                 } label: {
                     Image(systemName: "delete.left.fill")
@@ -416,7 +416,6 @@ private struct KeypadBackspaceSlot: View {
                 .buttonStyle(.plain)
                 .simultaneousGesture(
                     LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-                        Haptics.medium()
                         dialState.dialedNumber = ""
                     }
                 )

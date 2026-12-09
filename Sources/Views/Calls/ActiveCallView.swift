@@ -306,38 +306,22 @@ struct ActiveCallView: View {
     }
 
     private var inCallKeypadGrid: some View {
-        GlassEffectContainer(spacing: 18) {
-            VStack(spacing: 14) {
-                ForEach(inCallKeys.indices, id: \.self) { row in
-                    HStack(spacing: 22) {
-                        ForEach(inCallKeys[row], id: \.0) { digit, letters in
-                            Button {
-                                Haptics.light()
+        // 复用与主拨号键盘完全一致的零延迟丝滑液态玻璃按键（无马达震动、无共享 GlassEffectContainer 阻塞）
+        VStack(spacing: 14) {
+            ForEach(inCallKeys.indices, id: \.self) { row in
+                HStack(spacing: 22) {
+                    ForEach(inCallKeys[row], id: \.0) { digit, letters in
+                        KeypadGlassDigitButton(
+                            digit: digit,
+                            letters: letters,
+                            buttonSize: 72,
+                            forceWhiteForeground: true,
+                            onTouchDown: {
                                 DTMFTonePlayer.play(for: digit)
                                 store.activeCall?.dtmfEntered.append(digit)
-                            } label: {
-                                VStack(spacing: 0) {
-                                    if digit == "*" {
-                                        SixSpokeAsteriskShape()
-                                            .stroke(Color.white, style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                                            .frame(width: 17, height: 17)
-                                    } else {
-                                        Text(digit)
-                                            .font(.system(size: digit == "#" ? 28 : 30, weight: .regular))
-                                            .foregroundStyle(.white)
-                                    }
-                                    if !letters.isEmpty {
-                                        Text(letters)
-                                            .font(.system(size: 9, weight: .semibold))
-                                            .tracking(1.4)
-                                            .foregroundStyle(.white.opacity(0.75))
-                                    }
-                                }
-                                .frame(width: 72, height: 72)
-                                .glassEffect(.regular.interactive(), in: .circle)
-                            }
-                            .buttonStyle(.plain)
-                        }
+                            },
+                            onLongPressZero: nil
+                        )
                     }
                 }
             }
