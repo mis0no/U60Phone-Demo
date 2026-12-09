@@ -10,6 +10,7 @@ enum MockData {
                 avatarInitials: "妈",
                 avatarHue: .pink,
                 isFavorite: true,
+                groupName: "家人",
                 notes: "家中紧急联系人"
             ),
             PhoneContact(
@@ -19,6 +20,7 @@ enum MockData {
                 avatarInitials: "爸",
                 avatarHue: .blue,
                 isFavorite: true,
+                groupName: "家人",
                 notes: "U60 Pro 放在书房书架上"
             ),
             PhoneContact(
@@ -28,7 +30,8 @@ enum MockData {
                 company: "深港跨境工作室",
                 avatarInitials: "陈",
                 avatarHue: .indigo,
-                isFavorite: true
+                isFavorite: true,
+                groupName: "工作"
             ),
             PhoneContact(
                 name: "林嘉欣",
@@ -37,7 +40,8 @@ enum MockData {
                 company: "产品设计组",
                 avatarInitials: "林",
                 avatarHue: .teal,
-                isFavorite: true
+                isFavorite: true,
+                groupName: "工作"
             ),
             PhoneContact(
                 name: "顺丰小哥 · 张师傅",
@@ -47,7 +51,8 @@ enum MockData {
                 avatarInitials: "顺",
                 avatarSymbol: "shippingbox.fill",
                 avatarHue: .orange,
-                isFavorite: false
+                isFavorite: false,
+                groupName: "工作"
             ),
             PhoneContact(
                 name: "招商银行客户经理",
@@ -57,7 +62,8 @@ enum MockData {
                 avatarInitials: "招",
                 avatarSymbol: "building.columns.fill",
                 avatarHue: .red,
-                isFavorite: false
+                isFavorite: false,
+                groupName: "官方服务号"
             ),
             PhoneContact(
                 name: "物业管家",
@@ -67,7 +73,8 @@ enum MockData {
                 avatarInitials: "物",
                 avatarSymbol: "house.fill",
                 avatarHue: .green,
-                isFavorite: false
+                isFavorite: false,
+                groupName: "家人"
             ),
             PhoneContact(
                 name: "中国联通客服",
@@ -77,7 +84,8 @@ enum MockData {
                 avatarInitials: "联",
                 avatarSymbol: "antenna.radiowaves.left.and.right",
                 avatarHue: .red,
-                isFavorite: false
+                isFavorite: false,
+                groupName: "官方服务号"
             )
         ]
     }
@@ -112,6 +120,8 @@ enum MockData {
                 date: now.addingTimeInterval(-95 * 60),
                 durationSeconds: 0,
                 hasRecording: false,
+                hasVoicemail: true,
+                aiSummary: "语音信箱留言：您好，您的招行金葵花跨境服务回访已登记，方便时请回电。",
                 avatarInitials: "招",
                 avatarSymbol: "building.columns.fill",
                 avatarHue: .red,
@@ -158,7 +168,20 @@ enum MockData {
                 date: now.addingTimeInterval(-52 * 3600),
                 durationSeconds: 92,
                 hasRecording: false,
+                hasVoicemail: true,
                 avatarInitials: "95",
+                avatarHue: .slate
+            ),
+            CallRecord(
+                displayName: "9521 3088",
+                phoneNumber: "95213088",
+                region: "北京 · 疑似推销",
+                direction: .missed,
+                date: now.addingTimeInterval(-64 * 3600),
+                durationSeconds: 0,
+                hasRecording: false,
+                isSpam: true,
+                avatarInitials: "推",
                 avatarHue: .slate
             ),
             CallRecord(

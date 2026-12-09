@@ -67,13 +67,15 @@ struct MessagesView: View {
                         .listRowBackground(Color.clear)
                     } else {
                         ForEach(listConversations) { conv in
-                            ConversationRow(conversation: conv)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    openConversation(conv.id)
-                                }
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button {
+                                openConversation(conv.id)
+                            } label: {
+                                ConversationRow(conversation: conv)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .foregroundStyle(.primary)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                     Button {
                                         store.togglePinConversation(conv.id)
                                     } label: {

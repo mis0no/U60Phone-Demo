@@ -53,31 +53,44 @@ struct UnifiedSearchView: View {
                         .listRowSeparator(.hidden)
                 }
 
-                // 对齐参考图 4：直接展示「通话」结果区（带右侧圆形蓝色电话按钮）
+                // 通话结果区（整行原生按压高亮 + 右侧独立圆形蓝色电话按钮）
                 if !displayedCalls.isEmpty {
                     Section {
                         ForEach(displayedCalls) { record in
-                            HStack(spacing: 12) {
-                                ContactAvatarView(
-                                    initials: record.avatarInitials,
-                                    symbol: record.avatarSymbol,
-                                    style: record.avatarHue,
-                                    size: 38
-                                )
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(record.displayName)
-                                        .font(.body.weight(.semibold))
-                                        .foregroundStyle(record.direction == .missed ? .red : .primary)
-                                        .lineLimit(1)
-                                    Text(record.region)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                            HStack(spacing: 0) {
+                                Button {
+                                    selectedCallRecord = record
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ContactAvatarView(
+                                            initials: record.avatarInitials,
+                                            symbol: record.avatarSymbol,
+                                            style: record.avatarHue,
+                                            size: 38
+                                        )
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(record.displayName)
+                                                .font(.body.weight(.semibold))
+                                                .foregroundStyle(record.direction == .missed ? .red : .primary)
+                                                .lineLimit(1)
+                                            Text(record.region)
+                                                .font(.subheadline)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text(NativeTimeFormatter.shortLabel(for: record.date))
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.leading, 16)
+                                    .padding(.trailing, 10)
+                                    .padding(.vertical, 9)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                Spacer(minLength: 8)
-                                Text(NativeTimeFormatter.shortLabel(for: record.date))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                .buttonStyle(NativeRowPressStyle())
+
                                 Button {
                                     store.startOutgoingCall(
                                         name: record.displayName,
@@ -91,14 +104,10 @@ struct UnifiedSearchView: View {
                                         .frame(width: 34, height: 34)
                                         .background(Color(uiColor: .secondarySystemFill), in: Circle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.borderless)
+                                .padding(.trailing, 16)
                             }
-                            .padding(.vertical, 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                selectedCallRecord = record
-                            }
+                            .listRowInsets(EdgeInsets())
                         }
                     } header: {
                         HStack {
@@ -116,49 +125,58 @@ struct UnifiedSearchView: View {
                     }
                 }
 
-                // 短信与验证码结果区
+                // 信息结果区（整行原生按压高亮）
                 if !displayedConversations.isEmpty {
                     Section {
                         ForEach(displayedConversations) { conv in
-                            HStack(spacing: 12) {
-                                ContactAvatarView(
-                                    initials: conv.avatarInitials,
-                                    symbol: conv.avatarSymbol,
-                                    style: conv.avatarHue,
-                                    size: 38
-                                )
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack {
-                                        Text(conv.senderName)
-                                            .font(.body.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                        Spacer()
-                                        if let date = conv.lastMessage?.date {
-                                            Text(NativeTimeFormatter.shortLabel(for: date))
-                                                .font(.caption)
+                            HStack(spacing: 0) {
+                                Button {
+                                    store.markConversationRead(conv.id)
+                                    selectedConversationID = conv.id
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ContactAvatarView(
+                                            initials: conv.avatarInitials,
+                                            symbol: conv.avatarSymbol,
+                                            style: conv.avatarHue,
+                                            size: 38
+                                        )
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack {
+                                                Text(conv.senderName)
+                                                    .font(.body.weight(.semibold))
+                                                    .foregroundStyle(.primary)
+                                                Spacer()
+                                                if let date = conv.lastMessage?.date {
+                                                    Text(NativeTimeFormatter.shortLabel(for: date))
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                            Text(conv.lastMessage?.text ?? "")
+                                                .font(.subheadline)
                                                 .foregroundStyle(.secondary)
+                                                .lineLimit(1)
                                         }
                                     }
-                                    Text(conv.lastMessage?.text ?? "")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                                    .padding(.leading, 16)
+                                    .padding(.trailing, conv.latestVerificationCode != nil ? 10 : 16)
+                                    .padding(.vertical, 9)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(NativeRowPressStyle())
+
                                 if let code = conv.latestVerificationCode {
                                     Button("复制") {
                                         store.copyVerificationCode(code, sender: conv.senderName)
                                     }
                                     .font(.caption.weight(.semibold))
                                     .buttonStyle(.glass)
+                                    .padding(.trailing, 16)
                                 }
                             }
-                            .padding(.vertical, 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                store.markConversationRead(conv.id)
-                                selectedConversationID = conv.id
-                            }
+                            .listRowInsets(EdgeInsets())
                         }
                     } header: {
                         HStack {
@@ -176,26 +194,34 @@ struct UnifiedSearchView: View {
                     }
                 }
 
-                // 通讯录结果区
+                // 通讯录结果区（整行原生按压高亮 + 右侧独立圆形蓝色电话按钮）
                 if !displayedContacts.isEmpty {
                     Section {
                         ForEach(displayedContacts) { contact in
-                            HStack(spacing: 12) {
-                                ContactAvatarView(
-                                    initials: contact.avatarInitials,
-                                    symbol: contact.avatarSymbol,
-                                    style: contact.avatarHue,
-                                    size: 36
-                                )
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(contact.name)
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                    Text(contact.phoneNumber)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                            HStack(spacing: 0) {
+                                Button {
+                                    selectedContact = contact
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ContactAvatarView(
+                                            initials: contact.avatarInitials,
+                                            symbol: contact.avatarSymbol,
+                                            style: contact.avatarHue,
+                                            size: 36
+                                        )
+                                        Text(contact.name)
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                    }
+                                    .padding(.leading, 16)
+                                    .padding(.trailing, 10)
+                                    .padding(.vertical, 9)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                Spacer()
+                                .buttonStyle(NativeRowPressStyle())
+
                                 Button {
                                     store.startOutgoingCall(
                                         name: contact.name,
@@ -209,13 +235,10 @@ struct UnifiedSearchView: View {
                                         .frame(width: 34, height: 34)
                                         .background(Color(uiColor: .secondarySystemFill), in: Circle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.borderless)
+                                .padding(.trailing, 16)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                selectedContact = contact
-                            }
+                            .listRowInsets(EdgeInsets())
                         }
                     } header: {
                         HStack {
@@ -235,7 +258,6 @@ struct UnifiedSearchView: View {
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.interactively)
-            // 不展示独立空白大标题「搜索」页，保持与参考图 4 一致的沉浸列表体验
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $selectedConversationID) { convID in

@@ -323,11 +323,11 @@ struct ActiveCallView: View {
                                 VStack(spacing: 0) {
                                     if digit == "*" {
                                         SixSpokeAsteriskShape()
-                                            .stroke(Color.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                                            .frame(width: 20, height: 20)
+                                            .stroke(Color.white, style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                                            .frame(width: 17, height: 17)
                                     } else {
                                         Text(digit)
-                                            .font(.system(size: digit == "#" ? 27 : 30, weight: .regular))
+                                            .font(.system(size: digit == "#" ? 28 : 30, weight: .regular))
                                             .foregroundStyle(.white)
                                     }
                                     if !letters.isEmpty {

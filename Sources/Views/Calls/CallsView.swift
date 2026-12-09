@@ -4,50 +4,59 @@ enum CallFilterMode: String, CaseIterable {
     case all = "所有通话"
     case missed = "未接来电"
     case recorded = "含通话录音"
-}
+    case voicemail = "语音信箱"
+    case spam = "垃圾来电"
 
-enum CallLayoutStyle: String, CaseIterable {
-    case ios27 = "iOS 27 新布局"
-    case classic = "经典布局"
-
-    var subtitle: String {
+    var symbolName: String {
         switch self {
-        case .ios27: return "点击整行看详情，右侧圆钮直拨"
-        case .classic: return "点击整行直拨，右侧 i 看详情"
+        case .all: return "phone"
+        case .missed: return "app.badge"
+        case .recorded: return "waveform.mid"
+        case .voicemail: return "recordingtape"
+        case .spam: return "xmark.bin"
         }
+    }
+
+    var navigationTitleText: String {
+        self == .all ? "通话" : rawValue
     }
 }
 
 struct CallsView: View {
     @Environment(AppStore.self) private var store
     @State private var filterMode: CallFilterMode = .all
-    @State private var layoutStyle: CallLayoutStyle = .ios27
     @State private var selectedRecord: CallRecord?
+    @State private var isSelecting: Bool = false
+    @State private var selectedIDs: Set<UUID> = []
 
     private var filteredRecords: [CallRecord] {
         switch filterMode {
         case .all:
-            return store.callRecords
+            return store.callRecords.filter { !$0.isSpam }
         case .missed:
-            return store.callRecords.filter { $0.direction == .missed }
+            return store.callRecords.filter { $0.direction == .missed && !$0.isSpam }
         case .recorded:
             return store.callRecords.filter(\.hasRecording)
+        case .voicemail:
+            return store.callRecords.filter(\.hasVoicemail)
+        case .spam:
+            return store.callRecords.filter(\.isSpam)
         }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                if layoutStyle == .ios27 && !store.favoriteContacts.isEmpty && filterMode == .all {
+                if !isSelecting && !store.favoriteContacts.isEmpty && filterMode == .all {
                     favoritesSection
                 }
 
                 Section {
                     if filteredRecords.isEmpty {
                         ContentUnavailableView(
-                            filterMode == .missed ? "无未接来电" : "暂无通话记录",
-                            systemImage: "phone.fill",
-                            description: Text("点击左上角可体验模拟来电，或前往拨号键盘呼出。")
+                            emptyTitle,
+                            systemImage: filterMode.symbolName,
+                            description: Text("当前分类暂无通话记录。")
                         )
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -55,123 +64,185 @@ struct CallsView: View {
                         ForEach(filteredRecords) { record in
                             CallRecordRow(
                                 record: record,
-                                layoutStyle: layoutStyle,
+                                isSelecting: isSelecting,
+                                isSelected: selectedIDs.contains(record.id),
+                                onRowTap: {
+                                    if isSelecting {
+                                        toggleSelection(record.id)
+                                    } else {
+                                        selectedRecord = record
+                                    }
+                                },
                                 onCallTap: {
                                     store.startOutgoingCall(
                                         name: record.displayName,
                                         number: record.phoneNumber,
                                         region: record.region
                                     )
-                                },
-                                onInfoTap: {
-                                    selectedRecord = record
                                 }
                             )
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) {
-                                    store.deleteCallRecord(record.id)
-                                } label: {
-                                    Label("删除", systemImage: "trash")
+                            .listRowInsets(EdgeInsets())
+                            .swipeActions(edge: .trailing, allowsFullSwipe: !isSelecting) {
+                                if !isSelecting {
+                                    Button(role: .destructive) {
+                                        store.deleteCallRecord(record.id)
+                                    } label: {
+                                        Label("删除", systemImage: "trash")
+                                    }
                                 }
-                            }
-                        }
-                    }
-                } header: {
-                    if layoutStyle == .ios27 {
-                        HStack {
-                            Text(filterMode == .all ? "最近通话" : filterMode.rawValue)
-                                .font(.headline)
-                                .foregroundStyle(.primary)
-                                .textCase(nil)
-                            Spacer()
-                            if filterMode != .all {
-                                Button("显示全部") {
-                                    withAnimation { filterMode = .all }
-                                }
-                                .font(.subheadline)
                             }
                         }
                     }
                 }
             }
             .listStyle(.plain)
-            .navigationTitle("通话")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle(filterMode.navigationTitleText)
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                if isSelecting {
+                    selectionActionBar
+                }
+            }
             .toolbar {
+                // 左上角：严格复刻参考图「编辑」菜单（含选择多选模式）；正式版仅移除最底部的 Demo 调试项
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        store.simulateIncomingCall()
-                    } label: {
-                        Label("模拟来电", systemImage: "phone.arrow.down.left.fill")
+                    if isSelecting {
+                        Button("完成") {
+                            exitSelectionMode()
+                        }
+                        .fontWeight(.semibold)
+                    } else {
+                        Menu {
+                            Section {
+                                Button {
+                                    store.showingDeviceSheet = true
+                                } label: {
+                                    Label("我的联通主卡 · U60 Pro", systemImage: "person.crop.circle")
+                                }
+                            }
+
+                            Section {
+                                Button {
+                                    store.showToast("语音信箱问候语将在正式版接入服务端", symbol: "waveform")
+                                } label: {
+                                    Label("编辑语音信箱问候语", systemImage: "waveform")
+                                }
+
+                                Button {
+                                    store.selectedTab = .contacts
+                                    store.showToast("请在通讯录中选择联系人添加收藏", symbol: "star")
+                                } label: {
+                                    Label("添加个人收藏", systemImage: "star")
+                                }
+
+                                Button {
+                                    Haptics.light()
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                        isSelecting = true
+                                        selectedIDs.removeAll()
+                                    }
+                                } label: {
+                                    Label("选择", systemImage: "checkmark.circle")
+                                }
+                            }
+
+                            Section("Demo 调试（正式版移除）") {
+                                Button {
+                                    store.simulateIncomingCall()
+                                } label: {
+                                    Label("触发模拟联通来电", systemImage: "phone.arrow.down.left")
+                                }
+
+                                Button {
+                                    store.simulateIncomingOTPSMS()
+                                } label: {
+                                    Label("触发模拟银行验证码", systemImage: "message.badge.filled.fill")
+                                }
+                            }
+                        } label: {
+                            Text("编辑")
+                        }
                     }
                 }
 
-                // 单层原生 Toolbar 液态玻璃胶囊（inToolbar: true 避免玻璃叠玻璃）
-                ToolbarItem(placement: .topBarTrailing) {
-                    GatewayStatusPillButton(
-                        latencyMs: store.gateway.relayLatencyMs,
-                        imsRegistered: store.gateway.imsRegistered,
-                        inToolbar: true
-                    ) {
-                        store.showingDeviceSheet = true
-                    }
-                }
-
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-
+                // 右上角：仅保留 5 项精简筛选菜单，图标严格对齐参考图与 SF Symbols
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Section("筛选通话") {
-                            ForEach(CallFilterMode.allCases, id: \.self) { mode in
-                                Button {
-                                    withAnimation { filterMode = mode }
-                                } label: {
-                                    if filterMode == mode {
-                                        Label(mode.rawValue, systemImage: "checkmark")
-                                    } else {
-                                        Text(mode.rawValue)
-                                    }
-                                }
-                            }
-                        }
-
-                        Section("视图布局") {
-                            ForEach(CallLayoutStyle.allCases, id: \.self) { style in
-                                Button {
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                        layoutStyle = style
-                                    }
-                                    store.showToast("已切换为\(style.rawValue)：\(style.subtitle)", symbol: "rectangle.stack.fill")
-                                } label: {
-                                    if layoutStyle == style {
-                                        Label(style.rawValue, systemImage: "checkmark")
-                                    } else {
-                                        Text(style.rawValue)
-                                    }
-                                }
-                            }
-                        }
-
-                        Section("快捷测试") {
+                        ForEach(CallFilterMode.allCases, id: \.self) { mode in
                             Button {
-                                store.simulateIncomingCall()
+                                filterMode = mode
                             } label: {
-                                Label("触发模拟联通来电", systemImage: "phone.connection.fill")
-                            }
-                            Button {
-                                store.simulateIncomingOTPSMS()
-                            } label: {
-                                Label("触发模拟银行验证码", systemImage: "message.badge.filled.fill")
+                                Label(mode.rawValue, systemImage: mode.symbolName)
                             }
                         }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease")
+                            .foregroundStyle(filterMode == .all ? .primary : .blue)
                     }
                 }
             }
             .navigationDestination(item: $selectedRecord) { record in
                 CallDetailView(record: record)
             }
+        }
+    }
+
+    private var emptyTitle: String {
+        switch filterMode {
+        case .all: return "暂无通话记录"
+        case .missed: return "无未接来电"
+        case .recorded: return "无通话录音"
+        case .voicemail: return "无语音信箱"
+        case .spam: return "无垃圾来电"
+        }
+    }
+
+    private var selectionActionBar: some View {
+        GlassEffectContainer(spacing: 12) {
+            HStack {
+                Button("全选") {
+                    Haptics.light()
+                    selectedIDs = Set(filteredRecords.map(\.id))
+                }
+                .font(.subheadline.weight(.medium))
+
+                Spacer()
+
+                Text("已选 \(selectedIDs.count) 项")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button("删除", role: .destructive) {
+                    Haptics.medium()
+                    store.deleteCallRecords(selectedIDs)
+                    exitSelectionMode()
+                }
+                .font(.subheadline.weight(.semibold))
+                .disabled(selectedIDs.isEmpty)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        Haptics.light()
+        if selectedIDs.contains(id) {
+            selectedIDs.remove(id)
+        } else {
+            selectedIDs.insert(id)
+        }
+    }
+
+    private func exitSelectionMode() {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            isSelecting = false
+            selectedIDs.removeAll()
         }
     }
 
@@ -218,118 +289,103 @@ struct CallsView: View {
                             }
                             .frame(width: 72)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.borderless)
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 6)
+                .padding(.vertical, 8)
             }
-            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+            .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
-        } header: {
-            Text("个人收藏")
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .textCase(nil)
         }
     }
 }
 
 private struct CallRecordRow: View {
     let record: CallRecord
-    let layoutStyle: CallLayoutStyle
+    let isSelecting: Bool
+    let isSelected: Bool
+    let onRowTap: () -> Void
     let onCallTap: () -> Void
-    let onInfoTap: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            if layoutStyle == .ios27 {
-                ContactAvatarView(
-                    initials: record.avatarInitials,
-                    symbol: record.avatarSymbol,
-                    style: record.avatarHue,
-                    size: 40
-                )
-            } else {
-                Image(systemName: directionIcon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(record.direction == .missed ? .red : .secondary)
-                    .frame(width: 20)
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(record.displayName)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(record.direction == .missed ? .red : .primary)
-                        .lineLimit(1)
-
-                    if record.callCount > 1 {
-                        Text("(\(record.callCount))")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(record.direction == .missed ? .red : .secondary)
-                    }
-                }
-
-                HStack(spacing: 5) {
-                    if layoutStyle == .ios27 {
-                        Image(systemName: directionIcon)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(record.direction == .missed ? .red : .secondary)
+        HStack(spacing: 0) {
+            // 主区域整行按压高亮（NativeRowPressStyle）
+            Button(action: onRowTap) {
+                HStack(spacing: 12) {
+                    if isSelecting {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 22))
+                            .foregroundStyle(isSelected ? Color.blue : Color.secondary)
                     }
 
-                    Text("\(record.region)")
+                    ContactAvatarView(
+                        initials: record.avatarInitials,
+                        symbol: record.avatarSymbol,
+                        style: record.avatarHue,
+                        size: 40
+                    )
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Text(record.displayName)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(record.direction == .missed ? .red : .primary)
+                                .lineLimit(1)
+
+                            if record.callCount > 1 {
+                                Text("(\(record.callCount))")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(record.direction == .missed ? .red : .secondary)
+                            }
+                        }
+
+                        HStack(spacing: 5) {
+                            Image(systemName: directionIcon)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(record.direction == .missed ? .red : .secondary)
+
+                            Text(record.region)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+
+                            if record.hasRecording {
+                                Image(systemName: "waveform.mid")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.green)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Color.green.opacity(0.14), in: Capsule())
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Text(NativeTimeFormatter.shortLabel(for: record.date))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-
-                    if record.hasRecording {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.green)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color.green.opacity(0.14), in: Capsule())
-                    }
                 }
+                .padding(.leading, 16)
+                .padding(.trailing, isSelecting ? 16 : 10)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(NativeRowPressStyle())
 
-            Spacer(minLength: 8)
-
-            HStack(spacing: 12) {
-                Text(NativeTimeFormatter.shortLabel(for: record.date))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                if layoutStyle == .ios27 {
-                    // iOS 26/27 新版右侧圆形电话按钮（点击直接拨打）
-                    Button(action: onCallTap) {
-                        Image(systemName: "phone.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.blue)
-                            .frame(width: 36, height: 36)
-                            .background(Color(uiColor: .secondarySystemFill), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    // 经典视图右侧 i 详情按钮
-                    Button(action: onInfoTap) {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 20))
-                            .foregroundStyle(.blue)
-                    }
-                    .buttonStyle(.plain)
+            // 右侧独立圆形蓝色电话按钮（.borderless 防穿透）
+            if !isSelecting {
+                Button(action: onCallTap) {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.blue)
+                        .frame(width: 36, height: 36)
+                        .background(Color(uiColor: .secondarySystemFill), in: Circle())
                 }
-            }
-        }
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if layoutStyle == .ios27 {
-                onInfoTap()
-            } else {
-                onCallTap()
+                .buttonStyle(.borderless)
+                .padding(.trailing, 16)
             }
         }
     }
@@ -338,9 +394,7 @@ private struct CallRecordRow: View {
         switch record.direction {
         case .outgoing:
             return "phone.arrow.up.right.fill"
-        case .incoming:
-            return "phone.arrow.down.left.fill"
-        case .missed:
+        case .incoming, .missed:
             return "phone.arrow.down.left.fill"
         }
     }

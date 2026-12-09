@@ -279,6 +279,20 @@ final class AppStore {
         }
     }
 
+    func deleteCallRecords(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        withAnimation {
+            callRecords.removeAll { ids.contains($0.id) }
+        }
+    }
+
+    func addContact(_ contact: PhoneContact) {
+        withAnimation {
+            contacts.append(contact)
+        }
+        showToast("已将「\(contact.name)」保存到系统通讯录", symbol: "person.crop.circle.badge.checkmark")
+    }
+
     func sendMessage(to conversationID: UUID, text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,

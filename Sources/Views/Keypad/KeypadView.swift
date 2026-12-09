@@ -152,13 +152,13 @@ struct KeypadView: View {
         } label: {
             VStack(spacing: 0) {
                 if digit == "*" {
-                    // 按参考图 3 精确重绘居中 6 芒星号，视觉体量与右侧 # 保持一致
+                    // 按参考图 3 校准居中 6 芒星号：略小于右侧 31pt 井号，视觉重心完全一致
                     SixSpokeAsteriskShape()
-                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                        .frame(width: 22, height: 22)
+                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
+                        .frame(width: 18, height: 18)
                 } else {
                     Text(digit)
-                        .font(.system(size: digit == "#" ? 30 : 34, weight: .regular))
+                        .font(.system(size: digit == "#" ? 31 : 34, weight: .regular))
                         .foregroundStyle(.primary)
                 }
 

@@ -23,6 +23,7 @@ struct PhoneContact: Identifiable, Hashable {
     var avatarSymbol: String?
     var avatarHue: AvatarStyle
     var isFavorite: Bool
+    var groupName: String
     var notes: String
 
     init(
@@ -35,6 +36,7 @@ struct PhoneContact: Identifiable, Hashable {
         avatarSymbol: String? = nil,
         avatarHue: AvatarStyle = .slate,
         isFavorite: Bool = false,
+        groupName: String = "家人",
         notes: String = ""
     ) {
         self.id = id
@@ -46,6 +48,7 @@ struct PhoneContact: Identifiable, Hashable {
         self.avatarSymbol = avatarSymbol
         self.avatarHue = avatarHue
         self.isFavorite = isFavorite
+        self.groupName = groupName
         self.notes = notes
     }
 
@@ -128,6 +131,8 @@ struct CallRecord: Identifiable, Hashable {
     var durationSeconds: Int
     var simLabel: String
     var hasRecording: Bool
+    var hasVoicemail: Bool
+    var isSpam: Bool
     var aiSummary: String?
     var transcript: [TranscriptLine]
     var avatarInitials: String
@@ -145,6 +150,8 @@ struct CallRecord: Identifiable, Hashable {
         durationSeconds: Int,
         simLabel: String = "联通 VoLTE",
         hasRecording: Bool = false,
+        hasVoicemail: Bool = false,
+        isSpam: Bool = false,
         aiSummary: String? = nil,
         transcript: [TranscriptLine] = [],
         avatarInitials: String,
@@ -161,6 +168,8 @@ struct CallRecord: Identifiable, Hashable {
         self.durationSeconds = durationSeconds
         self.simLabel = simLabel
         self.hasRecording = hasRecording
+        self.hasVoicemail = hasVoicemail
+        self.isSpam = isSpam
         self.aiSummary = aiSummary
         self.transcript = transcript
         self.avatarInitials = avatarInitials

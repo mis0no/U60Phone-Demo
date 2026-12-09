@@ -131,6 +131,15 @@ struct SixSpokeAsteriskShape: Shape {
     }
 }
 
+/// 列表行原生按压高亮按钮样式（用于含右侧独立圆钮的复合行，既保证整行按压实感又防止右侧圆钮穿透）
+struct NativeRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color(uiColor: .systemFill) : Color.clear)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 /// 录音/通话波形动效
 struct LiveAudioWaveformView: View {
     let isActive: Bool
