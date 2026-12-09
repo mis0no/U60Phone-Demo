@@ -1,0 +1,12 @@
+# Xcode
+.DS_Store
+*.xcodeproj
+*.xcworkspace
+build/
+DerivedData/
+Payload/
+*.ipa
+*.xcarchive
+*.xcuserstate
+xcuserdata/
+.swiftpm/
