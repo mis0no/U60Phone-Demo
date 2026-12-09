@@ -37,7 +37,7 @@ struct CallDetailView: View {
                                 store.selectedTab = .messages
                                 store.showToast("已切换到与「\(record.displayName)」的短信", symbol: "message.fill")
                             }
-                            quickActionButton(title: "呼叫", symbol: "phone.fill", tint: .blue) {
+                            quickActionButton(title: "呼叫", symbol: "phone.fill") {
                                 store.startOutgoingCall(
                                     name: record.displayName,
                                     number: record.phoneNumber,
