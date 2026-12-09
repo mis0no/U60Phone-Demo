@@ -9,7 +9,7 @@ struct MainTabView: View {
         @Bindable var bindableStore = store
 
         TabView(selection: $bindableStore.selectedTab) {
-            Tab("通话", systemImage: "phone.fill", value: AppTab.calls) {
+            Tab("通话", systemImage: "clock.fill", value: AppTab.calls) {
                 CallsView()
             }
             .badge(store.totalMissedCalls)

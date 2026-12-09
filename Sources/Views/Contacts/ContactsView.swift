@@ -35,7 +35,7 @@ struct ContactsView: View {
     var body: some View {
         NavigationStack {
             List {
-                // 我的名片（严格对齐系统通讯录顶部样式：无右箭头、整行原生按压高亮）
+                // 我的名片（无右箭头、无底部分隔线、整行原生按压高亮）
                 Section {
                     Button {
                         store.showingDeviceSheet = true
@@ -63,13 +63,14 @@ struct ContactsView: View {
                         .contentShape(Rectangle())
                     }
                     .foregroundStyle(.primary)
+                    .listRowSeparator(.hidden)
                 }
-                .listSectionSeparator(.hidden, edges: .top)
 
-                // 按首字母分组列表：仅展示头像 + 姓名，无副标题、无右侧箭头、原生整行按压高亮 + 右侧 A-Z 快速索引
+                // 严格对齐原生通讯录 3 条分隔线规则 + 右侧原生 A-Z 索引
                 ForEach(groupedContacts, id: \.0) { letter, items in
                     Section {
-                        ForEach(items) { contact in
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, contact in
+                            let isLast = index == items.count - 1
                             Button {
                                 selectedContact = contact
                             } label: {
@@ -84,6 +85,10 @@ struct ContactsView: View {
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
+                                        // 规则 2：同字母下联系人之间的分隔线从文字左缘开始，让出左侧头像
+                                        .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+                                            dimensions[.leading]
+                                        }
                                     Spacer()
                                 }
                                 .padding(.vertical, 3)
@@ -91,11 +96,20 @@ struct ContactsView: View {
                                 .contentShape(Rectangle())
                             }
                             .foregroundStyle(.primary)
+                            // 规则 3：每组最后一个联系人到下一个首字母之间无横线
+                            .listRowSeparator(.hidden, edges: .top)
+                            .listRowSeparator(isLast ? .hidden : .visible, edges: .bottom)
                         }
                     } header: {
-                        Text(letter)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                        // 规则 1：仅每个首字母分类下方呈现左右贯穿的分隔线
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(letter)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .textCase(nil)
+                            Divider()
+                        }
+                        .padding(.top, 4)
                     }
                     .sectionIndexLabel(Text(letter))
                 }
@@ -105,7 +119,6 @@ struct ContactsView: View {
             .navigationTitle(selectedGroup == "所有联系人" ? "通讯录" : selectedGroup)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // 左上角：系统通讯录分组筛选按钮
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Section("通讯录分类") {
@@ -127,7 +140,6 @@ struct ContactsView: View {
                     }
                 }
 
-                // 右上角：大号 + 按钮，点击唤起系统原生新建联系人页（保存写入系统通讯录）
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingNewContactSheet = true
