@@ -13,15 +13,13 @@ struct CallDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
-                // 顶部原生联系人头图与液态玻璃快捷按钮
+                // 顶部原生联系人头图与液态玻璃快捷按钮（与通讯录/通话列表/联系人名片 100% 同步头像规则）
                 VStack(spacing: 12) {
-                    ContactAvatarView(
-                        initials: record.avatarInitials,
-                        symbol: record.avatarSymbol,
-                        style: record.avatarHue,
-                        size: 92
-                    )
-                    .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
+                    if let matchedContact = store.contact(matching: record.phoneNumber) {
+                        ContactAvatarView(contact: matchedContact, size: 92)
+                    } else {
+                        ContactAvatarView(initials: "", size: 92, isUnknownCaller: true)
+                    }
 
                     Text(record.displayName)
                         .font(.title.weight(.bold))
