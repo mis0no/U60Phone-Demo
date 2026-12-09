@@ -66,6 +66,9 @@ struct KeypadView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemBackground))
+            .onAppear {
+                Haptics.prepareKeypad()
+            }
         }
     }
 
@@ -240,38 +243,31 @@ private struct KeypadGlassDigitButton: View {
         }
         .frame(width: 76, height: 76)
         .scaleEffect(isSwollen ? 1.11 : 1.0)
-        .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    guard !isTouching else { return }
-                    isTouching = true
-                    triggerTouchDown()
-                }
-                .onEnded { _ in
-                    isTouching = false
-                    triggerTouchUp()
-                }
-        )
+        .overlay {
+            // 直连 UIKit UIView.touchesBegan（绕过 SwiftUI DragGesture 手势仲裁延迟，120Hz 首帧 0ms 响应）
+            ZeroLatencyTouchSensor(
+                onTouchDown: { triggerTouchDown() },
+                onTouchUp: { _ in triggerTouchUp() }
+            )
+        }
         .accessibilityElement()
         .accessibilityLabel(letters.isEmpty ? digit : "\(digit) \(letters)")
         .accessibilityAddTraits(.isButton)
     }
 
     private func triggerTouchDown() {
+        guard !isTouching else { return }
+        isTouching = true
         releaseTask?.cancel()
         longPressTask?.cancel()
         touchDownAt = Date()
 
-        // 与原生电话拨号盘一致：手指落下的 0ms 立即响 DTMF 键音并上屏数字
-        onTouchDown()
-
-        // 瞬时液态玻璃膨胀形变（0ms 响应，绝不等待抬手）
-        withAnimation(.spring(response: 0.14, dampingFraction: 0.62)) {
+        // 先驱动 0ms 极速膨胀动画（response 0.075s，首帧即起跳跟手），再触发预热震动与异步键音
+        withAnimation(.spring(response: 0.075, dampingFraction: 0.72)) {
             isSwollen = true
         }
+        onTouchDown()
 
-        // 仅对 "0" 键保留长按 0.55s 自动替换为 "+"
         if let onLongPressZero {
             longPressTask = Task {
                 try? await Task.sleep(for: .milliseconds(550))
@@ -282,26 +278,27 @@ private struct KeypadGlassDigitButton: View {
     }
 
     private func triggerTouchUp() {
+        isTouching = false
         longPressTask?.cancel()
         releaseTask?.cancel()
 
-        // 保证至少 75ms 的膨胀峰值展示，即使 20ms 极速轻点也完整播放形变 + 果冻回弹！
+        // 48ms 紧凑峰值保持，既保证极速轻点有饱满膨胀感，又做到抬手立刻利落回弹
         let elapsedMs = Date().timeIntervalSince(touchDownAt) * 1000
-        let remainingMs = max(0, 75 - elapsedMs)
+        let remainingMs = max(0, 48 - elapsedMs)
 
         releaseTask = Task {
             if remainingMs > 2 {
                 try? await Task.sleep(for: .milliseconds(Int(remainingMs)))
             }
             guard !Task.isCancelled, !isTouching else { return }
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.48)) {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.52)) {
                 isSwollen = false
             }
         }
     }
 }
 
-/// 绿色拨号键同样采用确定性 touchDown 液态玻璃膨胀 + 抬手触发拨号 + 果冻回弹
+/// 绿色拨号键同样采用直连 UIKit touchesBegan 0ms 跟手触发 + 利落果冻回弹
 private struct KeypadCallGlassButton: View {
     let onCall: () -> Void
 
@@ -325,42 +322,79 @@ private struct KeypadCallGlassButton: View {
         }
         .frame(width: 76, height: 76)
         .scaleEffect(isSwollen ? 1.10 : 1.0)
-        .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
+        .overlay {
+            ZeroLatencyTouchSensor(
+                onTouchDown: {
                     guard !isTouching else { return }
                     isTouching = true
                     releaseTask?.cancel()
                     touchDownAt = Date()
-                    withAnimation(.spring(response: 0.14, dampingFraction: 0.62)) {
+                    withAnimation(.spring(response: 0.075, dampingFraction: 0.72)) {
                         isSwollen = true
                     }
-                }
-                .onEnded { value in
+                },
+                onTouchUp: { inside in
                     isTouching = false
-                    let inBounds = value.location.x >= -10 && value.location.x <= 86
-                        && value.location.y >= -10 && value.location.y <= 86
-                    if inBounds {
+                    if inside {
                         onCall()
                     }
                     let elapsedMs = Date().timeIntervalSince(touchDownAt) * 1000
-                    let remainingMs = max(0, 75 - elapsedMs)
+                    let remainingMs = max(0, 48 - elapsedMs)
                     releaseTask?.cancel()
                     releaseTask = Task {
                         if remainingMs > 2 {
                             try? await Task.sleep(for: .milliseconds(Int(remainingMs)))
                         }
                         guard !Task.isCancelled, !isTouching else { return }
-                        withAnimation(.spring(response: 0.30, dampingFraction: 0.48)) {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.52)) {
                             isSwollen = false
                         }
                     }
                 }
-        )
+            )
+        }
         .accessibilityElement()
         .accessibilityLabel("呼叫")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// 零延迟 UIKit 原生触摸传感器：直接重写 touchesBegan/touchesEnded，
+/// 彻底绕过 SwiftUI DragGesture 的多帧手势识别等待，120Hz 首帧瞬间响应！
+private struct ZeroLatencyTouchSensor: UIViewRepresentable {
+    let onTouchDown: () -> Void
+    let onTouchUp: (Bool) -> Void
+
+    func makeUIView(context: Context) -> TouchSensorUIView {
+        let view = TouchSensorUIView()
+        view.backgroundColor = .clear
+        view.isMultipleTouchEnabled = true
+        view.onTouchDown = onTouchDown
+        view.onTouchUp = onTouchUp
+        return view
+    }
+
+    func updateUIView(_ uiView: TouchSensorUIView, context: Context) {
+        uiView.onTouchDown = onTouchDown
+        uiView.onTouchUp = onTouchUp
+    }
+
+    final class TouchSensorUIView: UIView {
+        var onTouchDown: (() -> Void)?
+        var onTouchUp: ((Bool) -> Void)?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            onTouchDown?()
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            let inside = touches.first.map { bounds.insetBy(dx: -12, dy: -12).contains($0.location(in: self)) } ?? true
+            onTouchUp?(inside)
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            onTouchUp?(false)
+        }
     }
 }
 

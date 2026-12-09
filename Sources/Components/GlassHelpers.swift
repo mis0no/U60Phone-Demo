@@ -3,28 +3,64 @@ import UIKit
 import AudioToolbox
 
 enum Haptics {
+    @MainActor private static let lightGen: UIImpactFeedbackGenerator = {
+        let g = UIImpactFeedbackGenerator(style: .light)
+        g.prepare()
+        return g
+    }()
+
+    @MainActor private static let mediumGen: UIImpactFeedbackGenerator = {
+        let g = UIImpactFeedbackGenerator(style: .medium)
+        g.prepare()
+        return g
+    }()
+
+    @MainActor private static let heavyGen: UIImpactFeedbackGenerator = {
+        let g = UIImpactFeedbackGenerator(style: .heavy)
+        g.prepare()
+        return g
+    }()
+
+    @MainActor private static let notifyGen: UINotificationFeedbackGenerator = {
+        let g = UINotificationFeedbackGenerator()
+        g.prepare()
+        return g
+    }()
+
+    @MainActor
+    static func prepareKeypad() {
+        lightGen.prepare()
+        mediumGen.prepare()
+    }
+
     @MainActor
     static func light() {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        lightGen.impactOccurred()
+        lightGen.prepare()
     }
 
     @MainActor
     static func medium() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        mediumGen.impactOccurred()
+        mediumGen.prepare()
     }
 
     @MainActor
     static func heavy() {
-        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        heavyGen.impactOccurred()
+        heavyGen.prepare()
     }
 
     @MainActor
     static func success() {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        notifyGen.notificationOccurred(.success)
+        notifyGen.prepare()
     }
 }
 
 enum DTMFTonePlayer {
+    private static let audioQueue = DispatchQueue(label: "com.u60phone.dtmf", qos: .userInteractive)
+
     static func play(for key: String) {
         let soundID: SystemSoundID
         switch key {
@@ -42,7 +78,10 @@ enum DTMFTonePlayer {
         case "#": soundID = 1211
         default: soundID = 1104
         }
-        AudioServicesPlaySystemSound(soundID)
+        // 异步触发系统 DTMF 音效，避免主线程 120Hz 渲染被 AudioToolbox 同步阻塞
+        audioQueue.async {
+            AudioServicesPlaySystemSound(soundID)
+        }
     }
 }
 
