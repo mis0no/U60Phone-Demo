@@ -10,8 +10,8 @@ enum MessageFilterMode: String, CaseIterable {
 
 struct MessagesView: View {
     @Environment(AppStore.self) private var store
+    @State private var navPath: [UUID] = []
     @State private var filterMode: MessageFilterMode = .all
-    @State private var selectedConversationID: UUID?
     @State private var showingNewMessageSheet = false
     @State private var tabBarVisibility: Visibility = .visible
 
@@ -34,7 +34,7 @@ struct MessagesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             List {
                 // 最新验证码极速识别卡片（系统蓝配色）
                 if let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
@@ -58,7 +58,8 @@ struct MessagesView: View {
                     }
                 }
 
-                // 主会话列表
+                // 主会话列表：完全对齐通讯录页体验——使用原生 NavigationLink(value:) + 绑定 navPath 选中高亮，
+                // 进入/退出二级对话页面的点击反馈与通讯录 100% 一致！
                 Section {
                     if listConversations.isEmpty {
                         ContentUnavailableView(
@@ -71,72 +72,102 @@ struct MessagesView: View {
                     } else {
                         ForEach(listConversations) { conv in
                             let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
-                            ConversationRow(conversation: conv, avatarImageData: matchedImage)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .overlay {
-                                    // 原生 UIKit 触摸高亮 + UIContextMenuInteraction Peek & Pop：
-                                    // 轻点整行瞬间高亮并进入对话；长按呼出纯净气泡对话窗 + 4 项菜单；点预览窗直接展开全屏对话！
-                                    NativeConversationPeekOverlay(
-                                        conversation: conv,
-                                        isSelected: selectedConversationID == conv.id,
-                                        highlightCornerRadius: 0,
-                                        onTap: { openConversation(conv.id) },
-                                        onCommitPreview: { openConversation(conv.id) },
-                                        onTogglePin: { store.togglePinConversation(conv.id) },
-                                        onToggleUnread: { store.toggleUnreadConversation(conv.id) },
-                                        onToggleMute: { store.toggleMuteConversation(conv.id) },
-                                        onDelete: { store.deleteConversation(conv.id) }
+                            let isRowSelected = navPath.last == conv.id
+                            NavigationLink(value: conv.id) {
+                                ConversationRow(conversation: conv, avatarImageData: matchedImage)
+                            }
+                            .navigationLinkIndicatorVisibility(.hidden)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
+                            .animation(.easeOut(duration: 0.28), value: isRowSelected)
+                            // 左侧滑出系统蓝「标为已读/未读」
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    store.toggleUnreadConversation(conv.id)
+                                } label: {
+                                    Label(
+                                        conv.unreadCount > 0 ? "标为已读" : "标为未读",
+                                        systemImage: conv.unreadCount > 0 ? "message.fill" : "message.badge.filled.fill"
                                     )
                                 }
-                                .listRowInsets(EdgeInsets())
-                                // 左侧滑出系统蓝「标为已读/未读」
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    Button {
-                                        store.toggleUnreadConversation(conv.id)
-                                    } label: {
-                                        Label(
-                                            conv.unreadCount > 0 ? "标为已读" : "标为未读",
-                                            systemImage: conv.unreadCount > 0 ? "message.fill" : "message.badge.filled.fill"
-                                        )
-                                    }
-                                    .tint(.blue)
+                                .tint(.blue)
+                            }
+                            // 右侧滑出靛紫「免打扰」+ 红色「删除」
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    store.deleteConversation(conv.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash.fill")
                                 }
-                                // 右侧滑出靛紫「免打扰」+ 红色「删除」
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        store.deleteConversation(conv.id)
-                                    } label: {
-                                        Label("删除", systemImage: "trash.fill")
-                                    }
 
-                                    Button {
-                                        store.toggleMuteConversation(conv.id)
-                                    } label: {
-                                        Label(
-                                            conv.isMuted ? "显示提醒" : "隐藏提醒",
-                                            systemImage: conv.isMuted ? "bell.fill" : "bell.slash.fill"
-                                        )
-                                    }
-                                    .tint(.indigo)
+                                Button {
+                                    store.toggleMuteConversation(conv.id)
+                                } label: {
+                                    Label(
+                                        conv.isMuted ? "显示提醒" : "隐藏提醒",
+                                        systemImage: conv.isMuted ? "bell.fill" : "bell.slash.fill"
+                                    )
                                 }
+                                .tint(.indigo)
+                            }
+                            // 长按呼出纯净气泡对话窗 + 4 项扩展菜单（去 Ask Siri）
+                            .contextMenu {
+                                Button {
+                                    store.togglePinConversation(conv.id)
+                                } label: {
+                                    Label(conv.isPinned ? "取消置顶" : "置顶", systemImage: conv.isPinned ? "pin.slash" : "pin")
+                                }
+
+                                Button {
+                                    store.toggleUnreadConversation(conv.id)
+                                } label: {
+                                    Label(
+                                        conv.unreadCount > 0 ? "标为已读" : "标为未读",
+                                        systemImage: conv.unreadCount > 0 ? "message" : "message.badge"
+                                    )
+                                }
+
+                                Button {
+                                    store.toggleMuteConversation(conv.id)
+                                } label: {
+                                    Label(
+                                        conv.isMuted ? "显示提醒" : "隐藏提醒",
+                                        systemImage: conv.isMuted ? "bell" : "bell.slash"
+                                    )
+                                }
+
+                                Button(role: .destructive) {
+                                    store.deleteConversation(conv.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            } preview: {
+                                PureChatBubblePreview(conversation: conv)
+                                    .frame(width: 344, height: 370)
+                            }
                         }
                     }
                 }
             }
             .listStyle(.plain)
+            .navigationLinkIndicatorVisibility(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
             .navigationBarTitleDisplayMode(.large)
-            // 父级视图统一管理底栏显隐，返回瞬间在 onAppear 零延迟恢复底栏
             .toolbar(tabBarVisibility, for: .tabBar)
             .onAppear {
-                if tabBarVisibility != .visible {
+                if navPath.isEmpty && tabBarVisibility != .visible {
                     tabBarVisibility = .visible
                 }
             }
-            .onChange(of: selectedConversationID) { _, newValue in
-                tabBarVisibility = (newValue == nil) ? .visible : .hidden
+            .onChange(of: navPath) { _, newPath in
+                if let activeID = newPath.last {
+                    store.markConversationRead(activeID)
+                    tabBarVisibility = .hidden
+                } else {
+                    tabBarVisibility = .visible
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -173,7 +204,6 @@ struct MessagesView: View {
                     }
                 }
 
-                // 光学微调 square.and.pencil 居中位置，避免在圆形液态玻璃按钮内视觉偏下
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingNewMessageSheet = true
@@ -183,7 +213,7 @@ struct MessagesView: View {
                     }
                 }
             }
-            .navigationDestination(item: $selectedConversationID) { convID in
+            .navigationDestination(for: UUID.self) { convID in
                 ConversationDetailView(conversationID: convID)
             }
             .sheet(isPresented: $showingNewMessageSheet) {
@@ -197,7 +227,9 @@ struct MessagesView: View {
     private func openConversation(_ id: UUID) {
         store.markConversationRead(id)
         tabBarVisibility = .hidden
-        selectedConversationID = id
+        if navPath.last != id {
+            navPath.append(id)
+        }
     }
 
     private func otpBannerCard(sender: String, code: String, date: Date, conversationID: UUID) -> some View {
@@ -286,7 +318,7 @@ struct MessagesView: View {
                 .overlay {
                     NativeConversationPeekOverlay(
                         conversation: conv,
-                        isSelected: selectedConversationID == conv.id,
+                        isSelected: navPath.last == conv.id,
                         highlightCornerRadius: 18,
                         onTap: { openConversation(conv.id) },
                         onCommitPreview: { openConversation(conv.id) },
@@ -302,11 +334,7 @@ struct MessagesView: View {
     }
 }
 
-/// 原生 UIKit UIContextMenuInteraction 交互层：
-/// 1. 彻底解决 List 内多列置顶头像独立长按（每个头像独立 UIView，绝不串联、绝不失效）
-/// 2. 复刻参考图纯净聊天气泡预览窗口 + 4 项扩展菜单（去 Ask Siri）
-/// 3. 点击对话预览窗口通过 willPerformPreviewActionForMenuWith 原生缩放展开全屏对话页
-/// 4. 轻点立即亮起 systemFill 选中高亮反馈，且不干扰 List 的左右 swipeActions
+/// 置顶头像专用原生 UIKit UIContextMenuInteraction 层（独立长按 + 点击对话预览窗直接展开全屏对话）
 private struct NativeConversationPeekOverlay: UIViewRepresentable {
     let conversation: SMSConversation
     let isSelected: Bool
@@ -347,7 +375,7 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
 
     final class PeekInteractiveView: UIView {
         var onTap: (() -> Void)?
-        var highlightCornerRadius: CGFloat = 0 {
+        var highlightCornerRadius: CGFloat = 18 {
             didSet {
                 highlightLayer.layer.cornerRadius = highlightCornerRadius
             }
@@ -379,7 +407,6 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
             highlightLayer.layer.cornerRadius = highlightCornerRadius
         }
 
-        /// 严格复刻原生信息 App 录屏：点击后高亮持续锁定贯穿整个推入动画，仅在从二级对话页返回后平滑渐隐
         func updateSelectedState(_ selected: Bool, animated: Bool) {
             let wasSelected = isPersistedSelected
             isPersistedSelected = selected
@@ -482,7 +509,6 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
                         self.parent.onDelete()
                     }
 
-                    // 严格复刻参考图：4 项紧凑合一（取消置顶/标为未读/隐藏提醒/删除，无 Ask Siri）
                     return UIMenu(title: "", children: [pinAction, readAction, muteAction, deleteAction])
                 }
             )
@@ -501,7 +527,7 @@ private struct NativeConversationPeekOverlay: UIViewRepresentable {
     }
 }
 
-/// 严格复刻参考图 1：无多余顶部栏，直接展示纯净真实气泡与时间轴的对话预览窗（点击可原生展开全屏对话）
+/// 严格复刻参考图：无多余顶部栏，直接展示纯净真实气泡与时间轴的对话预览窗
 private struct PureChatBubblePreview: View {
     let conversation: SMSConversation
     private let iosSMSGreen = Color(red: 0.18, green: 0.82, blue: 0.35)

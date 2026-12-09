@@ -1,29 +1,26 @@
 import SwiftUI
+import Observation
 import UIKit
+
+/// 独立隔离拨号输入状态：输入号码时仅刷新顶部号码显示与退格键，
+/// 彻底避免重绘下方 GlassEffectContainer 与 12 颗液态玻璃按键导致连按回弹动效被打断！
+@MainActor
+@Observable
+private final class KeypadDialState {
+    var dialedNumber: String = ""
+}
 
 struct KeypadView: View {
     @Environment(AppStore.self) private var store
-    @State private var dialedNumber: String = ""
-
-    private let keys: [[(digit: String, letters: String)]] = [
-        [("1", ""), ("2", "ABC"), ("3", "DEF")],
-        [("4", "GHI"), ("5", "JKL"), ("6", "MNO")],
-        [("7", "PQRS"), ("8", "TUV"), ("9", "WXYZ")],
-        [("*", ""), ("0", "+"), ("#", "")]
-    ]
-
-    private var matchedContact: PhoneContact? {
-        store.contact(matching: dialedNumber)
-    }
+    @State private var dialState = KeypadDialState()
 
     var body: some View {
         // 严格按实测 iOS 27 原生拨号键盘截图（393×856pt 基准）精确定位：
-        // Row 1 顶缘 227.4pt (26.6%)，按键直径 76pt，列距 24pt，行距 17pt，绿键底缘 682.3pt（距悬浮底栏顶缘 ~86-92pt）
+        // Row 1 顶缘 227.4pt (26.6%)，按键直径 76pt，列距 24pt，行距 17pt，绿键底缘 682.3pt
         GeometryReader { geo in
             let bottomLift = min(86, max(18, geo.size.height * 0.12))
 
             VStack(spacing: 0) {
-                // 顶部单层液态玻璃状态胶囊（延迟三色动态圆点：<80ms 绿 / 80-180ms 黄 / >180ms 红）
                 GatewayStatusPillButton(
                     latencyMs: store.gateway.relayLatencyMs,
                     imsRegistered: store.gateway.imsRegistered,
@@ -33,71 +30,31 @@ struct KeypadView: View {
                 }
                 .padding(.top, 8)
 
-                // 上方弹性留白：将拨号矩阵自然锚定到 iOS 27 原生高度，彻底解决偏上问题
                 Spacer(minLength: 8)
 
-                // 号码显示与动态匹配区
-                VStack(spacing: 4) {
-                    Text(dialedNumber.isEmpty ? " " : formattedDisplay(dialedNumber))
-                        .font(.system(size: 36, weight: .regular, design: .default))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
-                        .padding(.horizontal, 28)
-                        .contextMenu {
-                            if !dialedNumber.isEmpty {
-                                Button("复制号码") {
-                                    UIPasteboard.general.string = dialedNumber
-                                    store.showToast("已复制号码")
-                                }
-                            }
-                            if let pasted = UIPasteboard.general.string, !pasted.isEmpty {
-                                Button("粘贴号码") {
-                                    dialedNumber = pasted.filter { $0.isNumber || $0 == "+" || $0 == "*" || $0 == "#" }
-                                }
-                            }
-                        }
+                // 仅此子视图订阅 dialState.dialedNumber
+                KeypadNumberHeader(dialState: dialState)
+                    .frame(height: 70)
+                    .padding(.bottom, 10)
 
-                    if let contact = matchedContact {
-                        Button {
-                            store.startOutgoingCall(
-                                name: contact.name,
-                                number: contact.phoneNumber,
-                                region: contact.region
-                            )
-                        } label: {
-                            Text("\(contact.name) · \(contact.region)")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.blue)
-                        }
-                        .buttonStyle(.plain)
-                    } else if !dialedNumber.isEmpty {
-                        Button("发送短信给此号码") {
-                            _ = store.startOrOpenConversation(recipient: dialedNumber, initialText: "")
-                            store.selectedTab = .messages
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.blue)
-                    } else {
-                        Color.clear
-                            .frame(height: 18)
-                    }
-                }
-                .frame(height: 70)
-                .padding(.bottom, 10)
-
-                // 严格按实测像素尺寸构建 12 键 + 拨号键液态玻璃矩阵（直径 76pt / 列距 24pt / 行距 17pt）
+                // 12 键 + 拨号键液态玻璃矩阵（零状态依赖，绝不因打字重绘而中断液态玻璃物理回弹引擎）
                 GlassEffectContainer(spacing: 20) {
                     VStack(spacing: 17) {
-                        ForEach(keys.indices, id: \.self) { rowIndex in
-                            HStack(spacing: 24) {
-                                ForEach(keys[rowIndex], id: \.digit) { item in
-                                    keypadCircleButton(digit: item.digit, letters: item.letters)
+                        KeypadDigitGrid(
+                            onDigit: { digit in
+                                Haptics.light()
+                                DTMFTonePlayer.play(for: digit)
+                                dialState.dialedNumber.append(digit)
+                            },
+                            onLongPressZero: {
+                                Haptics.medium()
+                                if dialState.dialedNumber.hasSuffix("0") {
+                                    dialState.dialedNumber.removeLast()
                                 }
+                                dialState.dialedNumber.append("+")
                             }
-                        }
+                        )
 
-                        // 底部行：空白占位 + 绿色液态玻璃拨号键 + 退格键
                         HStack(spacing: 24) {
                             Color.clear
                                 .frame(width: 76, height: 76)
@@ -108,35 +65,14 @@ struct KeypadView: View {
                                 Image(systemName: "phone.fill")
                                     .font(.system(size: 30, weight: .semibold))
                                     .foregroundStyle(.white)
-                                    .frame(width: 76, height: 76)
-                                    .contentShape(Circle())
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
-                            .buttonStyle(.plain)
-                            .glassEffect(.regular.tint(.green).interactive(), in: .circle)
+                            .frame(width: 76, height: 76)
+                            .buttonStyle(.glassProminent)
+                            .tint(.green)
+                            .buttonBorderShape(.circle)
 
-                            Group {
-                                if !dialedNumber.isEmpty {
-                                    Button {
-                                        Haptics.light()
-                                        dialedNumber.removeLast()
-                                    } label: {
-                                        Image(systemName: "delete.left.fill")
-                                            .font(.system(size: 24, weight: .medium))
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 76, height: 76)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .simultaneousGesture(
-                                        LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-                                            Haptics.medium()
-                                            dialedNumber = ""
-                                        }
-                                    )
-                                } else {
-                                    Color.clear
-                                        .frame(width: 76, height: 76)
-                                }
-                            }
+                            KeypadBackspaceSlot(dialState: dialState)
                         }
                     }
                 }
@@ -147,14 +83,116 @@ struct KeypadView: View {
         }
     }
 
+    private func triggerCall() {
+        if dialState.dialedNumber.isEmpty {
+            if let lastOut = store.callRecords.first(where: { $0.direction == .outgoing }) {
+                Haptics.light()
+                dialState.dialedNumber = lastOut.phoneNumber
+            }
+            return
+        }
+        store.startOutgoingCall(number: dialState.dialedNumber)
+    }
+}
+
+private struct KeypadNumberHeader: View {
+    @Environment(AppStore.self) private var store
+    let dialState: KeypadDialState
+
+    private var matchedContact: PhoneContact? {
+        store.contact(matching: dialState.dialedNumber)
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(dialState.dialedNumber.isEmpty ? " " : formattedDisplay(dialState.dialedNumber))
+                .font(.system(size: 36, weight: .regular, design: .default))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.45)
+                .padding(.horizontal, 28)
+                .contextMenu {
+                    if !dialState.dialedNumber.isEmpty {
+                        Button("复制号码") {
+                            UIPasteboard.general.string = dialState.dialedNumber
+                            store.showToast("已复制号码")
+                        }
+                    }
+                    if let pasted = UIPasteboard.general.string, !pasted.isEmpty {
+                        Button("粘贴号码") {
+                            dialState.dialedNumber = pasted.filter { $0.isNumber || $0 == "+" || $0 == "*" || $0 == "#" }
+                        }
+                    }
+                }
+
+            if let contact = matchedContact {
+                Button {
+                    store.startOutgoingCall(
+                        name: contact.name,
+                        number: contact.phoneNumber,
+                        region: contact.region
+                    )
+                } label: {
+                    Text("\(contact.name) · \(contact.region)")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.blue)
+                }
+                .buttonStyle(.plain)
+            } else if !dialState.dialedNumber.isEmpty {
+                Button("发送短信给此号码") {
+                    _ = store.startOrOpenConversation(recipient: dialState.dialedNumber, initialText: "")
+                    store.selectedTab = .messages
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.blue)
+            } else {
+                Color.clear
+                    .frame(height: 18)
+            }
+        }
+    }
+
+    private func formattedDisplay(_ raw: String) -> String {
+        let digits = raw
+        if digits.count == 11 && digits.hasPrefix("1") && digits.allSatisfy(\.isNumber) {
+            let p1 = digits.prefix(3)
+            let p2 = digits.dropFirst(3).prefix(4)
+            let p3 = digits.suffix(4)
+            return "\(p1) \(p2) \(p3)"
+        }
+        return raw
+    }
+}
+
+private struct KeypadDigitGrid: View {
+    let onDigit: (String) -> Void
+    let onLongPressZero: () -> Void
+
+    private let keys: [[(digit: String, letters: String)]] = [
+        [("1", ""), ("2", "ABC"), ("3", "DEF")],
+        [("4", "GHI"), ("5", "JKL"), ("6", "MNO")],
+        [("7", "PQRS"), ("8", "TUV"), ("9", "WXYZ")],
+        [("*", ""), ("0", "+"), ("#", "")]
+    ]
+
+    var body: some View {
+        VStack(spacing: 17) {
+            ForEach(keys.indices, id: \.self) { rowIndex in
+                HStack(spacing: 24) {
+                    ForEach(keys[rowIndex], id: \.digit) { item in
+                        digitButton(digit: item.digit, letters: item.letters)
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
-    private func keypadCircleButton(digit: String, letters: String) -> some View {
-        // 将 .glassEffect(.regular.interactive(), in: .circle) 直接提升到 Button 外层，
-        // 且仅在 "0" 上挂载长按输入 "+" 手势，彻底消除其余 11 颗按键的手势冲突，连按稳定触发原生液态玻璃扩张高光
-        let baseButton = Button {
-            Haptics.light()
-            DTMFTonePlayer.play(for: digit)
-            dialedNumber.append(digit)
+    private func digitButton(digit: String, letters: String) -> some View {
+        // 使用苹果原生 .buttonStyle(.glass) + .buttonBorderShape(.circle)，
+        // 且整个 KeypadDigitGrid 不读取 dialedNumber，每次轻点/连按均 100% 稳定触发系统液态玻璃回弹高光
+        let button = Button {
+            onDigit(digit)
         } label: {
             VStack(spacing: 0) {
                 if digit == "*" {
@@ -174,46 +212,50 @@ struct KeypadView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 76, height: 76)
-            .contentShape(Circle())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .frame(width: 76, height: 76)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
 
         if digit == "0" {
-            baseButton.simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                    Haptics.medium()
-                    if dialedNumber.hasSuffix("0") {
-                        dialedNumber.removeLast()
-                    }
-                    dialedNumber.append("+")
+            button.simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+                    onLongPressZero()
                 }
             )
         } else {
-            baseButton
+            button
         }
     }
+}
 
-    private func triggerCall() {
-        if dialedNumber.isEmpty {
-            if let lastOut = store.callRecords.first(where: { $0.direction == .outgoing }) {
-                Haptics.light()
-                dialedNumber = lastOut.phoneNumber
+private struct KeypadBackspaceSlot: View {
+    let dialState: KeypadDialState
+
+    var body: some View {
+        Group {
+            if !dialState.dialedNumber.isEmpty {
+                Button {
+                    Haptics.light()
+                    dialState.dialedNumber.removeLast()
+                } label: {
+                    Image(systemName: "delete.left.fill")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 76, height: 76)
+                }
+                .buttonStyle(.plain)
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                        Haptics.medium()
+                        dialState.dialedNumber = ""
+                    }
+                )
+            } else {
+                Color.clear
+                    .frame(width: 76, height: 76)
             }
-            return
         }
-        store.startOutgoingCall(number: dialedNumber)
-    }
-
-    private func formattedDisplay(_ raw: String) -> String {
-        let digits = raw
-        if digits.count == 11 && digits.hasPrefix("1") && digits.allSatisfy(\.isNumber) {
-            let p1 = digits.prefix(3)
-            let p2 = digits.dropFirst(3).prefix(4)
-            let p3 = digits.suffix(4)
-            return "\(p1) \(p2) \(p3)"
-        }
-        return raw
     }
 }

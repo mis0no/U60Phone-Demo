@@ -4,25 +4,21 @@ struct IncomingCallView: View {
     @Environment(AppStore.self) private var store
     let session: CallSession
 
+    private var matchedContact: PhoneContact? {
+        store.contact(matching: session.phoneNumber)
+    }
+
     var body: some View {
+        let posterColors = PosterPaletteExtractor.gradientColors(for: matchedContact?.avatarImageData)
+
         ZStack {
-            // iOS 27 原生全屏动态模糊深色来电背景
+            // 全屏海报背景（有头像自动取色，无头像使用默认深紫灰渐变）
             LinearGradient(
-                colors: [
-                    Color(red: 0.08, green: 0.13, blue: 0.22),
-                    Color(red: 0.05, green: 0.08, blue: 0.14),
-                    Color.black
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                colors: posterColors,
+                startPoint: .top,
+                endPoint: .bottom
             )
             .ignoresSafeArea()
-
-            Circle()
-                .fill(session.avatarHue.gradientColors.first?.opacity(0.32) ?? Color.blue.opacity(0.3))
-                .frame(width: 340, height: 340)
-                .blur(radius: 90)
-                .offset(y: -170)
 
             VStack(spacing: 0) {
                 // 顶部线路胶囊标识（区分 3HK / 美卡 / 家中联通卡）
@@ -41,15 +37,13 @@ struct IncomingCallView: View {
 
                 Spacer(minLength: 28)
 
-                // 来电人主视觉
+                // 来电人主视觉（与联系人名片 / 通话列表 100% 同步头像规则）
                 VStack(spacing: 14) {
-                    ContactAvatarView(
-                        initials: session.avatarInitials,
-                        symbol: session.avatarSymbol,
-                        style: session.avatarHue,
-                        size: 108
-                    )
-                    .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
+                    if let matchedContact {
+                        ContactAvatarView(contact: matchedContact, size: 120)
+                    } else {
+                        ContactAvatarView(initials: "", size: 120, isUnknownCaller: true)
+                    }
 
                     Text(session.displayName)
                         .font(.system(size: 38, weight: .semibold, design: .default))

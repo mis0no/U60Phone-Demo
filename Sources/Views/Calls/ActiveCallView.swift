@@ -11,24 +11,20 @@ struct ActiveCallView: View {
         [("*", ""), ("0", "+"), ("#", "")]
     ]
 
+    private var matchedContact: PhoneContact? {
+        store.contact(matching: session.phoneNumber)
+    }
+
     var body: some View {
+        let posterColors = PosterPaletteExtractor.gradientColors(for: matchedContact?.avatarImageData)
+
         ZStack {
             LinearGradient(
-                colors: [
-                    Color(red: 0.09, green: 0.14, blue: 0.21),
-                    Color(red: 0.05, green: 0.07, blue: 0.11),
-                    Color.black
-                ],
+                colors: posterColors,
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
-
-            Circle()
-                .fill(session.avatarHue.gradientColors.first?.opacity(0.28) ?? Color.green.opacity(0.25))
-                .frame(width: 320, height: 320)
-                .blur(radius: 90)
-                .offset(y: -210)
 
             VStack(spacing: 0) {
                 // 顶部左：录音状态液态玻璃按钮；右：香港阿里云中继延迟
@@ -112,12 +108,12 @@ struct ActiveCallView: View {
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else {
                     VStack(spacing: 16) {
-                        ContactAvatarView(
-                            initials: session.avatarInitials,
-                            symbol: session.avatarSymbol,
-                            style: session.avatarHue,
-                            size: 96
-                        )
+                        // 100% 同步联系人头像规则：通讯录联系人展示统一头像/首字，陌生号码展示原生 person.crop.circle.fill
+                        if let matchedContact {
+                            ContactAvatarView(contact: matchedContact, size: 112)
+                        } else {
+                            ContactAvatarView(initials: "", size: 112, isUnknownCaller: true)
+                        }
                         LiveAudioWaveformView(
                             isActive: session.isAnswered && !session.isMuted,
                             tint: .white,

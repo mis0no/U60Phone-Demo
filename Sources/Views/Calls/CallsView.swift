@@ -65,7 +65,7 @@ struct CallsView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                     } else {
-                        ForEach(filteredRecords) { record in
+                        ForEach(Array(filteredRecords.enumerated()), id: \.element.id) { index, record in
                             let matchedContact = store.contact(matching: record.phoneNumber)
                             let isRowSelected = navPath.last?.id == record.id
                             CallRecordRow(
@@ -85,8 +85,9 @@ struct CallsView: View {
                                 }
                             )
                             .listRowInsets(EdgeInsets())
-                            // 彻底去掉顶栏与第一条通话记录之间的最上侧横线，仅保留行间底部分隔线
-                            .listRowSeparator(.hidden, edges: .top)
+                            // 仅隐藏第 1 条记录上方的顶边横线，保留所有记录之间的细分隔线（对齐文字左缘）
+                            .listRowSeparator(index == 0 ? .hidden : .visible, edges: .top)
+                            .listRowSeparator(.visible, edges: .bottom)
                             .listRowBackground(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
                             .animation(.easeOut(duration: 0.28), value: isRowSelected)
                             // 严格复刻参考图 2 通话长按扩展菜单（除 Ask Siri 外全部保留并实装功能）
