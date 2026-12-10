@@ -23,6 +23,24 @@ struct NewMessageSheet: View {
         self.onOpenConversation = onOpenConversation
     }
 
+    /// 精选最多 12 位快捷推荐联系人（收藏优先，并支持随收件人输入实时过滤），避免系统通讯录几百人一次性渲染液态玻璃卡顿
+    private var suggestedContacts: [PhoneContact] {
+        let query = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty && query != initialRecipientPhone {
+            let digits = AppStore.normalizeDigits(query)
+            return Array(
+                store.contacts.filter { c in
+                    c.name.localizedCaseInsensitiveContains(query)
+                        || (!digits.isEmpty && AppStore.normalizeDigits(c.phoneNumber).contains(digits))
+                }
+                .prefix(12)
+            )
+        }
+        let favorites = store.contacts.filter(\.isFavorite)
+        let others = store.contacts.filter { !$0.isFavorite }
+        return Array((favorites + others).prefix(12))
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -52,28 +70,34 @@ struct NewMessageSheet: View {
 
                 Divider()
 
-                // 快捷联系人推荐
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(store.contacts) { contact in
-                            Button {
-                                recipient = contact.phoneNumber
-                                Haptics.light()
-                            } label: {
-                                HStack(spacing: 6) {
-                                    ContactAvatarView(contact: contact, size: 22, forceCircle: true)
-                                    Text(contact.name)
-                                        .font(.caption.weight(.medium))
+                // 懒加载快捷联系人推荐（最多 12 枚，0ms 瞬开零卡顿）
+                if !suggestedContacts.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        GlassEffectContainer(spacing: 8) {
+                            LazyHStack(spacing: 8) {
+                                ForEach(suggestedContacts) { contact in
+                                    Button {
+                                        recipient = contact.phoneNumber
+                                        Haptics.light()
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            ContactAvatarView(contact: contact, size: 22, forceCircle: true)
+                                            Text(contact.name)
+                                                .font(.caption.weight(.medium))
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .glassEffect(.regular.interactive(), in: .capsule)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
                             }
-                            .buttonStyle(.plain)
-                            .glassEffect(.regular.interactive(), in: .capsule)
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .frame(height: 56)
                 }
 
                 Spacer()

@@ -128,6 +128,7 @@ struct ActiveCallView: View {
                                     activeIconColor: .black
                                 ) {
                                     Haptics.light()
+                                    DTMFTonePlayer.warmUp()
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                                         store.activeCall?.showInCallKeypad = true
                                         store.activeCall?.showLiveCaptions = false

@@ -72,6 +72,8 @@ final class DTMFTonePlayer {
     private let playerNode = AVAudioPlayerNode()
     private var buffers: [String: AVAudioPCMBuffer] = [:]
     private var isEngineConfigured = false
+    private var needsGraphRebuild = false
+    private var configObserver: NSObjectProtocol?
 
     private static let tonePairs: [String: (Double, Double)] = [
         "1": (697, 1209), "2": (697, 1336), "3": (697, 1477),
@@ -83,6 +85,17 @@ final class DTMFTonePlayer {
     private init() {
         self.format = AVAudioFormat(standardFormatWithSampleRate: 44100.0, channels: 1)!
         prebuildBuffers()
+        // 监听 CallKit / 扬声器 / 耳机切换触发的音频硬件路由变更，自动重建引擎图谱确保通话中拨号音同样短促清脆
+        configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.audioQueue.async {
+                self.needsGraphRebuild = true
+            }
+        }
     }
 
     static func warmUp() {
@@ -101,7 +114,7 @@ final class DTMFTonePlayer {
         let duration: Double = 0.115          // 115ms 短促干脆
         let attackTime: Double = 0.0025       // 2.5ms 极速起音，零延迟爆发感
         let releaseTime: Double = 0.016       // 16ms 利落收尾，无破音无拖尾
-        let amplitude: Float = 0.42           // 饱满清晰，还原系统电话拨号音量
+        let amplitude: Float = 0.45           // 饱满清晰，还原系统电话拨号音量
 
         let frameCount = AVAudioFrameCount(sampleRate * duration)
         let attackFrames = Int(sampleRate * attackTime)
@@ -134,21 +147,47 @@ final class DTMFTonePlayer {
 
     private func ensureEngineRunning() {
         let session = AVAudioSession.sharedInstance()
-        if session.category != .playAndRecord {
+        let inVoiceCall = (session.category == .playAndRecord)
+        if !inVoiceCall {
             try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
             try? session.setActive(true)
         }
 
+        if needsGraphRebuild {
+            playerNode.stop()
+            engine.stop()
+            engine.reset()
+            isEngineConfigured = false
+            needsGraphRebuild = false
+        }
+
         if !isEngineConfigured {
-            engine.attach(playerNode)
+            if !engine.attachedNodes.contains(playerNode) {
+                engine.attach(playerNode)
+            }
             engine.connect(playerNode, to: engine.mainMixerNode, format: format)
             engine.mainMixerNode.outputVolume = 1.0
             engine.prepare()
             isEngineConfigured = true
         }
 
+        // 通话态 .voiceChat AGC 增益略低，适当补偿播放增益以保持与待机键盘同样清脆有力的听感
+        playerNode.volume = inVoiceCall ? 1.35 : 1.0
+
         if !engine.isRunning {
-            try? engine.start()
+            do {
+                try engine.start()
+            } catch {
+                // 若硬件路由刚切换仍未就绪，重置一次后立刻重启
+                engine.stop()
+                engine.reset()
+                if !engine.attachedNodes.contains(playerNode) {
+                    engine.attach(playerNode)
+                }
+                engine.connect(playerNode, to: engine.mainMixerNode, format: format)
+                engine.prepare()
+                try? engine.start()
+            }
         }
         if !playerNode.isPlaying {
             playerNode.play()
