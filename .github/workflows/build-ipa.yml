@@ -1,8 +1,8 @@
-name: Build iOS 27 Unsigned IPA (Xcode 27)
+name: Build VOXORA iOS 27 Unsigned IPA (Xcode 27)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ voxora-ios ]
   workflow_dispatch:
     inputs:
       create_release:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-ipa:
-    name: Xcode 27 Build Unsigned IPA
+    name: Xcode 27 Build VOXORA Unsigned IPA
     runs-on: xcode-27
 
     steps:
@@ -42,8 +42,8 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild \
-            -project U60Phone.xcodeproj \
-            -scheme U60Phone \
+            -project VOXORA.xcodeproj \
+            -scheme VOXORA \
             -sdk iphoneos \
             -configuration Release \
             -destination "generic/platform=iOS" \
@@ -56,27 +56,16 @@ jobs:
 
       - name: Package SideStore-compatible IPA
         run: |
-          rm -rf Payload U60Phone-iOS27-unsigned.ipa
+          rm -rf Payload VOXORA-iOS27-unsigned.ipa
           mkdir -p Payload
-          cp -R "build/Products/Release-iphoneos/U60Phone.app" Payload/
-          # 确保不包含任何会阻碍 SideStore 免费签名的签名目录
-          rm -rf Payload/U60Phone.app/_CodeSignature
-          zip -qry U60Phone-iOS27-unsigned.ipa Payload
-          ls -lh U60Phone-iOS27-unsigned.ipa
+          cp -R "build/Products/Release-iphoneos/VOXORA.app" Payload/
+          rm -rf Payload/VOXORA.app/_CodeSignature
+          zip -qry VOXORA-iOS27-unsigned.ipa Payload
+          ls -lh VOXORA-iOS27-unsigned.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: U60Phone-iOS27-unsigned-ipa
-          path: U60Phone-iOS27-unsigned.ipa
+          name: VOXORA-iOS27-unsigned-ipa
+          path: VOXORA-iOS27-unsigned.ipa
           retention-days: 30
-
-      - name: Publish GitHub Release (Optional)
-        if: ${{ inputs.create_release == true }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="demo-$(date +'%Y%m%d-%H%M%S')"
-          gh release create "$TAG" U60Phone-iOS27-unsigned.ipa \
-            --title "U60Phone iOS 27 Demo ($TAG)" \
-            --notes "使用 GitHub Actions \`xcode-27\` 自动打包的无签名 IPA，可直接导入 SideStore 签名安装。"
