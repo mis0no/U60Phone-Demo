@@ -266,56 +266,54 @@ struct PosterMeshBackgroundView: View {
     ]
 
     var body: some View {
-        if blurPhotoForCallScreen, let imageData, let uiImage = PosterPaletteExtractor.cachedImage(for: imageData) {
-            let pixelW = uiImage.cgImage?.width ?? Int(uiImage.size.width * uiImage.scale)
-            let pixelH = uiImage.cgImage?.height ?? Int(uiImage.size.height * uiImage.scale)
-            let isHighResPhoto = min(pixelW, pixelH) >= 512
+        ZStack {
+            // 1. 100% 不透明全屏兜底层，确保任何情况下绝不透出下方 TabView / 页面 UI
+            Color.black
+                .ignoresSafeArea()
 
-            if isHighResPhoto {
-                // 高分辨率真实照片：使用 GeometryReader 严格锁死屏幕尺寸居中裁切并平滑高斯模糊，杜绝偏移裁角
-                GeometryReader { geo in
-                    ZStack {
+            // 2. 全屏 3×3 MeshGradient 色彩底图（通话页带头像时采用九宫格真实空间采样，无头像/名片页采用日夜自适应海报）
+            let baseColors: [Color] = {
+                if blurPhotoForCallScreen, let imageData {
+                    return PosterPaletteExtractor.spatialCallMeshColors(for: imageData, colorScheme: colorScheme)
+                }
+                return PosterPaletteExtractor.meshColors(for: imageData, colorScheme: colorScheme)
+            }()
+
+            MeshGradient(
+                width: 3,
+                height: 3,
+                points: Self.meshPoints,
+                colors: baseColors
+            )
+            .ignoresSafeArea()
+
+            // 3. 通话页高清真实照片叠加：居中锁死全屏尺寸并平滑高斯模糊，与底层九宫格色场自然融合（透明 PNG 亦绝不漏底、零裁角）
+            if blurPhotoForCallScreen,
+               let imageData,
+               let uiImage = PosterPaletteExtractor.cachedImage(for: imageData) {
+                let pixelW = uiImage.cgImage?.width ?? Int(uiImage.size.width * uiImage.scale)
+                let pixelH = uiImage.cgImage?.height ?? Int(uiImage.size.height * uiImage.scale)
+                if min(pixelW, pixelH) >= 512 {
+                    GeometryReader { geo in
                         Image(uiImage: uiImage)
                             .resizable()
                             .scaledToFill()
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
-                            .blur(radius: 32)
-                            .scaleEffect(1.06)
-
-                        Color.black
-                            .opacity(colorScheme == .dark ? 0.28 : 0.16)
+                            .blur(radius: 30)
+                            .scaleEffect(1.12)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .clipped()
                     }
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
+                    .ignoresSafeArea()
                 }
-                .ignoresSafeArea()
-            } else {
-                // 小尺寸头像 / 缩略图 / Logo：采用真实 3×3 九宫格空间色彩采样渲染丝滑 MeshGradient，彻底杜绝放大像素块与裁角
-                let spatialColors = PosterPaletteExtractor.spatialCallMeshColors(for: imageData, colorScheme: colorScheme)
-                ZStack {
-                    MeshGradient(
-                        width: 3,
-                        height: 3,
-                        points: Self.meshPoints,
-                        colors: spatialColors
-                    )
 
-                    Color.black
-                        .opacity(colorScheme == .dark ? 0.22 : 0.10)
-                }
-                .ignoresSafeArea()
+                Color.black
+                    .opacity(colorScheme == .dark ? 0.24 : 0.14)
+                    .ignoresSafeArea()
             }
-        } else {
-            let colors = PosterPaletteExtractor.meshColors(for: imageData, colorScheme: colorScheme)
-            MeshGradient(
-                width: 3,
-                height: 3,
-                points: Self.meshPoints,
-                colors: colors
-            )
-            .ignoresSafeArea()
         }
+        .ignoresSafeArea()
     }
 }
 
