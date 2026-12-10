@@ -132,6 +132,69 @@ struct SystemEditContactSheet: UIViewControllerRepresentable {
     }
 }
 
+/// 唤起原生系统联系人选择器（CNContactPickerViewController），用于新建信息右侧「+」添加单人或多人收件人
+struct SystemContactPickerSheet: UIViewControllerRepresentable {
+    var onSelect: (_ name: String, _ phone: String) -> Void
+    var onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSelect: onSelect, onCancel: onCancel)
+    }
+
+    func makeUIViewController(context: Context) -> CNContactPickerViewController {
+        let picker = CNContactPickerViewController()
+        picker.delegate = context.coordinator
+        picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]
+        picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
+        // 仅 1 个号码的联系人点选即返回；多号码联系人进入详情由用户点选具体号码（100% 复刻系统信息行为）
+        picker.predicateForSelectionOfContact = NSPredicate(format: "phoneNumbers.@count == 1")
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: CNContactPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, CNContactPickerDelegate {
+        let onSelect: (_ name: String, _ phone: String) -> Void
+        let onCancel: () -> Void
+
+        init(onSelect: @escaping (_ name: String, _ phone: String) -> Void, onCancel: @escaping () -> Void) {
+            self.onSelect = onSelect
+            self.onCancel = onCancel
+        }
+
+        func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) {
+            guard let phone = contact.phoneNumbers.first?.value.stringValue else {
+                onCancel()
+                return
+            }
+            onSelect(Self.displayName(for: contact, fallback: phone), phone)
+        }
+
+        func contactPicker(_ picker: CNContactPickerViewController, didSelect contactProperty: CNContactProperty) {
+            guard let phoneNumber = contactProperty.value as? CNPhoneNumber else {
+                onCancel()
+                return
+            }
+            let phone = phoneNumber.stringValue
+            onSelect(Self.displayName(for: contactProperty.contact, fallback: phone), phone)
+        }
+
+        func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
+            onCancel()
+        }
+
+        private static func displayName(for contact: CNContact, fallback: String) -> String {
+            if let formatted = CNContactFormatter.string(from: contact, style: .fullName)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !formatted.isEmpty {
+                return formatted
+            }
+            let org = contact.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return org.isEmpty ? fallback : org
+        }
+    }
+}
+
 /// 唤起原生系统共享菜单（用于通讯录长按菜单及通话中名片的「共享」，支持真实 .vcf vCard 文件）
 struct NativeShareSheet: UIViewControllerRepresentable {
     let items: [Any]

@@ -706,6 +706,44 @@ final class AppStore {
         }
     }
 
+    /// 支持单人或多人（群发）发送新信息并返回对应会话 ID
+    func startOrOpenMultiRecipientConversation(
+        recipients: [(name: String, phone: String)],
+        initialText: String
+    ) -> UUID {
+        let cleaned = recipients.filter { !$0.phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if cleaned.count <= 1, let single = cleaned.first {
+            return startOrOpenConversation(recipient: single.phone, initialText: initialText)
+        }
+
+        let joinedNames = cleaned.map(\.name).joined(separator: "、")
+        let joinedPhones = cleaned.map(\.phone).joined(separator: ",")
+        let firstInitial = String(cleaned.first?.name.prefix(1) ?? "群")
+
+        let groupConv = SMSConversation(
+            senderName: joinedNames,
+            phoneNumber: joinedPhones,
+            avatarInitials: firstInitial,
+            avatarSymbol: "person.2.fill",
+            avatarHue: .green,
+            messages: []
+        )
+        conversations.insert(groupConv, at: 0)
+
+        let trimmedText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedText.isEmpty {
+            Haptics.light()
+            let outgoing = SMSMessage(
+                text: trimmedText,
+                date: Date(),
+                isFromMe: true,
+                deliveryStatus: "已通过联通 SMS 群发给 \(cleaned.count) 位联系人"
+            )
+            conversations[0].messages.append(outgoing)
+        }
+        return groupConv.id
+    }
+
     func startOrOpenConversation(recipient: String, initialText: String) -> UUID {
         let trimmedRecipient = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
         let matched = contact(matching: trimmedRecipient)
