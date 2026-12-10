@@ -34,12 +34,7 @@ struct NewMessageSheet: View {
                                 Haptics.light()
                             } label: {
                                 HStack(spacing: 6) {
-                                    ContactAvatarView(
-                                        initials: contact.avatarInitials,
-                                        symbol: contact.avatarSymbol,
-                                        style: contact.avatarHue,
-                                        size: 22
-                                    )
+                                    ContactAvatarView(contact: contact, size: 22, forceCircle: true)
                                     Text(contact.name)
                                         .font(.caption.weight(.medium))
                                 }

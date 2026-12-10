@@ -17,11 +17,48 @@ final class AppStore {
     var activeCall: CallSession?
     var myCardContactID: UUID?
     var showingDeviceSheet: Bool = false
+    var hasLoadedSystemContacts: Bool = false
     var toastMessage: String?
     var toastSymbol: String = "checkmark.circle.fill"
 
     private var toastTask: Task<Void, Never>?
     private var captionTask: Task<Void, Never>?
+
+    init() {
+        bindSystemCallKit()
+        LocalNotificationService.shared.requestAuthorizationIfNeeded()
+        Task {
+            await syncSystemContacts()
+        }
+    }
+
+    private func bindSystemCallKit() {
+        CallKitManager.shared.onAnswerFromSystem = { [weak self] uuid in
+            guard let self, self.activeCall?.id == uuid else { return }
+            self.answerIncomingCall(fromSystemCallKit: true)
+        }
+        CallKitManager.shared.onEndFromSystem = { [weak self] uuid in
+            guard let self, self.activeCall?.id == uuid else { return }
+            self.declineOrEndCall(fromSystemCallKit: true)
+        }
+        CallKitManager.shared.onMuteFromSystem = { [weak self] uuid, isMuted in
+            guard let self, self.activeCall?.id == uuid else { return }
+            self.activeCall?.isMuted = isMuted
+        }
+    }
+
+    func syncSystemContacts(showFeedback: Bool = false) async {
+        let systemContacts = await SystemContactsLoader.shared.requestAndFetchSystemContacts()
+        if !systemContacts.isEmpty {
+            contacts = systemContacts
+            hasLoadedSystemContacts = true
+            if showFeedback {
+                showToast("已同步 \(systemContacts.count) 位系统通讯录联系人", symbol: "person.crop.circle.badge.checkmark")
+            }
+        } else if showFeedback {
+            showToast("未授权系统通讯录，当前展示本地演示联系人", symbol: "person.crop.circle")
+        }
+    }
 
     var totalUnreadMessages: Int {
         conversations.reduce(0) { $0 + $1.unreadCount }
@@ -115,17 +152,18 @@ final class AppStore {
 
         let matched = contact(matching: trimmed)
         let resolvedName = name ?? matched?.name ?? trimmed
-        let resolvedRegion = region ?? matched?.region ?? "中国联通 · 经香港阿里云"
+        let resolvedRegion = region ?? (matched?.region.isEmpty == false ? matched?.region : nil) ?? "中国大陆"
         let initials = matched?.avatarInitials ?? String(resolvedName.prefix(1))
+        let callID = UUID()
 
         activeCall = CallSession(
-            id: UUID(),
+            id: callID,
             displayName: resolvedName,
             phoneNumber: trimmed,
             region: resolvedRegion,
             avatarInitials: initials,
             avatarSymbol: matched?.avatarSymbol,
-            avatarHue: matched?.avatarHue ?? .green,
+            avatarHue: matched?.avatarHue ?? .slate,
             isIncoming: false,
             isAnswered: false,
             startedAt: Date(),
@@ -133,15 +171,25 @@ final class AppStore {
             isRecording: gateway.autoRecordCalls
         )
 
+        // 真实上报给系统 CallKit（仅传纯净姓名/号码，同步写入系统「电话」App 最近通话）
+        CallKitManager.shared.reportOutgoingCall(
+            callUUID: callID,
+            phoneNumber: trimmed,
+            contactName: matched?.name
+        )
+        CallKitManager.shared.configureAudioSession(speakerOn: false)
+
         // 模拟 1.2 秒内经香港阿里云建立 VoLTE 语音通道
         let sessionID = activeCall?.id
         Task {
             try? await Task.sleep(for: .seconds(1.2))
             guard activeCall?.id == sessionID else { return }
+            let now = Date()
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
                 activeCall?.isAnswered = true
-                activeCall?.connectedAt = Date()
+                activeCall?.connectedAt = now
             }
+            CallKitManager.shared.reportOutgoingConnected(callUUID: callID, at: now)
             Haptics.light()
             startSimulatedLiveCaptions(for: sessionID)
         }
@@ -149,38 +197,79 @@ final class AppStore {
 
     func simulateIncomingCall() {
         Haptics.heavy()
-        let caller = contacts.first(where: { $0.name == "妈妈" }) ?? contacts[0]
+        let caller = contacts.first(where: { $0.name == "妈妈" }) ?? contacts.first
+        let callID = UUID()
+        let displayName = caller?.name ?? "133 1013 9610"
+        let phoneNumber = caller?.phoneNumber ?? "133 1013 9610"
+        let region = caller?.region.isEmpty == false ? (caller?.region ?? "上海") : "上海"
+
         activeCall = CallSession(
-            id: UUID(),
-            displayName: caller.name,
-            phoneNumber: caller.phoneNumber,
-            region: caller.region,
-            avatarInitials: caller.avatarInitials,
-            avatarSymbol: caller.avatarSymbol,
-            avatarHue: caller.avatarHue,
+            id: callID,
+            displayName: displayName,
+            phoneNumber: phoneNumber,
+            region: region,
+            avatarInitials: caller?.avatarInitials ?? "",
+            avatarSymbol: caller?.avatarSymbol,
+            avatarHue: caller?.avatarHue ?? .slate,
             isIncoming: true,
             isAnswered: false,
             startedAt: Date(),
             connectedAt: nil,
             isRecording: gateway.autoRecordCalls
         )
+
+        // 真实上报 CallKit 来电：锁屏时由系统直接展示原生锁屏壁纸模糊来电界面
+        CallKitManager.shared.reportIncomingCall(
+            callUUID: callID,
+            phoneNumber: phoneNumber,
+            contactName: caller?.name
+        )
     }
 
-    func answerIncomingCall() {
+    func scheduleDelayedIncomingCall(seconds: Int = 5) {
+        showToast("将在 \(seconds) 秒后触发 CallKit 来电，可现在锁屏体验原生壁纸模糊", symbol: "phone.arrow.down.left")
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            simulateIncomingCall()
+        }
+    }
+
+    func answerIncomingCall(fromSystemCallKit: Bool = false) {
         guard var session = activeCall else { return }
-        Haptics.success()
+        if !fromSystemCallKit {
+            Haptics.success()
+        }
         session.isAnswered = true
         session.connectedAt = Date()
         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
             activeCall = session
         }
+        CallKitManager.shared.configureAudioSession(speakerOn: session.isSpeakerOn)
         startSimulatedLiveCaptions(for: session.id)
     }
 
-    func declineOrEndCall() {
+    func toggleActiveCallSpeaker() {
+        guard activeCall != nil else { return }
+        Haptics.light()
+        activeCall?.isSpeakerOn.toggle()
+        CallKitManager.shared.configureAudioSession(speakerOn: activeCall?.isSpeakerOn ?? false)
+    }
+
+    func toggleActiveCallMute() {
+        guard let session = activeCall else { return }
+        Haptics.light()
+        let nextMuted = !session.isMuted
+        activeCall?.isMuted = nextMuted
+        CallKitManager.shared.reportMute(callUUID: session.id, isMuted: nextMuted)
+    }
+
+    func declineOrEndCall(fromSystemCallKit: Bool = false) {
         captionTask?.cancel()
         guard let session = activeCall else { return }
-        Haptics.medium()
+        if !fromSystemCallKit {
+            Haptics.medium()
+            CallKitManager.shared.reportCallEnded(callUUID: session.id)
+        }
 
         let duration: Int
         if let connectedAt = session.connectedAt {
@@ -431,6 +520,7 @@ final class AppStore {
             conversations.insert(conv, at: 0)
         }
         Haptics.success()
+        LocalNotificationService.shared.postSMSBanner(sender: "中国银行", body: text)
         showToast("收到中国银行验证码 \(code) · 已自动识别", symbol: "message.badge.filled.fill")
     }
 }

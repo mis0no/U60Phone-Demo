@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "遥铃";
+"CFBundleName" = "遥铃";
+"NSContactsUsageDescription" = "用于读取系统通讯录联系人与头像，并将新建联系人写入系统通讯录。";
+"NSMicrophoneUsageDescription" = "用于通过家中 U60 Pro 进行语音通话与本地录音。";
+"NSSpeechRecognitionUsageDescription" = "用于端侧实时通话字幕与录音转文字。";

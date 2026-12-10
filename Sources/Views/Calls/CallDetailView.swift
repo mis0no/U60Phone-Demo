@@ -11,23 +11,37 @@ struct CallDetailView: View {
     @State private var playbackRate: Double = 1.0
     @State private var playbackTask: Task<Void, Never>?
 
+    private var matchedContact: PhoneContact? {
+        store.contact(matching: record.phoneNumber)
+    }
+
+    private var translucentCardColor: Color {
+        Color.white.opacity(colorScheme == .dark ? 0.10 : 0.15)
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 22) {
-                // 顶部按 iPhone 18 Pro 实测 225×225pt 原生大头像（无图/陌生来电采用透明液态玻璃圆盘），下方信息保持上一版不变
-                VStack(spacing: 12) {
-                    callDetailHeroAvatar
+        let usesDarkStatusBar = (colorScheme == .light && matchedContact?.avatarImageData == nil)
 
-                    Text(record.displayName)
-                        .font(.title.weight(.bold))
-                        .padding(.top, 4)
+        ZStack {
+            // 同步日/夜 3×3 MeshGradient 全屏海报，让 225pt 头像与 4 颗按钮采用纯净无人工着色的 .glassEffect(.clear)
+            PosterMeshBackgroundView(imageData: matchedContact?.avatarImageData)
 
-                    Text("\(record.phoneNumber) · \(record.region)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    VStack(spacing: 12) {
+                        callDetailHeroAvatar
 
-                    GlassEffectContainer(spacing: 16) {
-                        HStack(spacing: 16) {
+                        Text(record.displayName)
+                            .font(.title.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.top, 4)
+
+                        Text("\(record.phoneNumber) · \(record.region)")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.82))
+
+                        // 4 颗统一原生高透光 .glassEffect(.clear.interactive(), in: .circle) 按钮
+                        HStack(spacing: 14) {
                             quickActionButton(title: "信息", symbol: "message.fill") {
                                 _ = store.startOrOpenConversation(recipient: record.phoneNumber, initialText: "")
                                 store.selectedTab = .messages
@@ -49,53 +63,56 @@ struct CallDetailView: View {
                                 store.showingDeviceSheet = true
                             }
                         }
+                        .padding(.top, 6)
                     }
-                    .padding(.top, 6)
-                }
-                .padding(.top, 8)
+                    .padding(.top, 8)
 
-                // 通话元数据卡片
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(NativeTimeFormatter.detailDateTime(for: record.date))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    // 通话元数据卡片（半透明融入海报，零硬描边）
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(NativeTimeFormatter.detailDateTime(for: record.date))
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.76))
 
-                    HStack {
-                        Label(directionLabel, systemImage: directionSymbol)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(record.direction == .missed ? .red : .primary)
-                        Spacer()
-                        Text(record.formattedDuration)
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        HStack {
+                            Label(directionLabel, systemImage: directionSymbol)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(record.direction == .missed ? Color(red: 1.0, green: 0.45, blue: 0.42) : .white)
+                            Spacer()
+                            Text(record.formattedDuration)
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.78))
+                        }
+
+                        Rectangle()
+                            .fill(.white.opacity(0.16))
+                            .frame(height: 0.5)
+
+                        HStack {
+                            Text("呼叫线路")
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.76))
+                            Spacer()
+                            Text("中国联通 VoLTE · 家中 U60 Pro")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.white)
+                        }
                     }
+                    .padding(18)
+                    .background(translucentCardColor, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 16)
 
-                    Divider()
-
-                    HStack {
-                        Text("呼叫线路")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text("中国联通 VoLTE · 家中 U60 Pro")
-                            .font(.subheadline.weight(.medium))
+                    // 录音播放器 + AI 摘要 + 逐句转写
+                    if record.hasRecording {
+                        recordingCard
+                            .padding(.horizontal, 16)
                     }
                 }
-                .padding(16)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .padding(.horizontal, 16)
-
-                // 录音播放器 + AI 摘要 + 逐句转写
-                if record.hasRecording {
-                    recordingCard
-                        .padding(.horizontal, 16)
-                }
+                .padding(.bottom, 36)
             }
-            .padding(.bottom, 32)
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .toolbarColorScheme(usesDarkStatusBar ? .light : .dark, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
             playbackTask?.cancel()
@@ -105,10 +122,6 @@ struct CallDetailView: View {
 
     @ViewBuilder
     private var callDetailHeroAvatar: some View {
-        let matchedContact = store.contact(matching: record.phoneNumber)
-        let glassTint = Color(red: 0.349, green: 0.357, blue: 0.451)
-            .opacity(colorScheme == .dark ? 0.28 : 0.72)
-
         if let matchedContact, let data = matchedContact.avatarImageData, let uiImage = UIImage(data: data) {
             Image(uiImage: uiImage)
                 .resizable()
@@ -119,15 +132,15 @@ struct CallDetailView: View {
             ZStack {
                 Text(matchedContact.resolvedMonogram)
                     .font(.system(size: 92, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.94))
+                    .foregroundStyle(.white.opacity(0.95))
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
                     .padding(.horizontal, 20)
             }
             .frame(width: 225, height: 225)
-            .glassEffect(.clear.tint(glassTint), in: .circle)
+            .glassEffect(.clear, in: .circle)
         } else {
-            // 陌生来电：严格复刻 iPhone 18 Pro 原生 225pt 圆形透明液态玻璃 + 白色人物剪影
+            // 陌生来电：纯净无人工着色的 .glassEffect(.clear, in: .circle) 225pt 透明液态玻璃 + 白色人物剪影
             ZStack {
                 Image(systemName: "person.crop.circle.fill")
                     .resizable()
@@ -137,7 +150,7 @@ struct CallDetailView: View {
                     .frame(width: 214, height: 214)
             }
             .frame(width: 225, height: 225)
-            .glassEffect(.clear.tint(glassTint), in: .circle)
+            .glassEffect(.clear, in: .circle)
         }
     }
 
@@ -146,21 +159,21 @@ struct CallDetailView: View {
             HStack {
                 Label("通话录音与端侧转写", systemImage: "waveform.mid")
                     .font(.headline)
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.white)
                 Spacer()
                 Button {
                     cycleRate()
                 } label: {
                     Text("\(playbackRate == 1.0 ? "1x" : String(format: "%.1fx", playbackRate))")
                         .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.clear.interactive(), in: .capsule)
             }
 
-            // 模拟原生语音备忘录/通话录音播放条
             HStack(spacing: 14) {
                 Button {
                     togglePlayback()
@@ -171,19 +184,19 @@ struct CallDetailView: View {
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.tint(.blue).interactive(), in: .circle)
+                .glassEffect(.clear.interactive(), in: .circle)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    LiveAudioWaveformView(isActive: isPlayingAudio, tint: .blue, barCount: 22)
+                    LiveAudioWaveformView(isActive: isPlayingAudio, tint: .white, barCount: 22)
                     ProgressView(value: playbackProgress)
-                        .tint(.blue)
+                        .tint(.white)
                     HStack {
                         Text(NativeTimeFormatter.timerString(seconds: Int(Double(max(record.durationSeconds, 1)) * playbackProgress)))
                         Spacer()
                         Text(NativeTimeFormatter.timerString(seconds: max(record.durationSeconds, 1)))
                     }
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.74))
                 }
             }
 
@@ -191,14 +204,14 @@ struct CallDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("端侧 AI 通话摘要", systemImage: "sparkles")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.indigo)
+                        .foregroundStyle(.white.opacity(0.85))
                     Text(summary)
                         .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.white.opacity(0.95))
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
             if !record.transcript.isEmpty {
@@ -206,6 +219,7 @@ struct CallDetailView: View {
                     HStack {
                         Text("完整语音转写")
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
                         Spacer()
                         Button("复制全文") {
                             let full = record.transcript.map { "[\($0.timestamp)] \($0.speaker): \($0.text)" }.joined(separator: "\n")
@@ -214,6 +228,7 @@ struct CallDetailView: View {
                             store.showToast("已复制通话转写文稿", symbol: "doc.on.doc.fill")
                         }
                         .font(.caption.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.9))
                     }
 
                     ForEach(record.transcript) { line in
@@ -221,38 +236,35 @@ struct CallDetailView: View {
                             HStack(spacing: 6) {
                                 Text(line.speaker)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(line.isRemote ? .blue : .green)
+                                    .foregroundStyle(line.isRemote ? Color.cyan : Color.green)
                                 Text(line.timestamp)
                                     .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.white.opacity(0.62))
                             }
                             Text(line.text)
                                 .font(.subheadline)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(.white.opacity(0.94))
                         }
                         .padding(.vertical, 2)
                     }
                 }
             }
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(18)
+        .background(translucentCardColor, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    private func quickActionButton(title: String, symbol: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+    private func quickActionButton(title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(tint ?? .primary)
-                    .frame(width: 56, height: 56)
-                    .glassEffect(
-                        .regular.tint(tint?.opacity(0.25)).interactive(),
-                        in: .circle
-                    )
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 58, height: 58)
+                    .glassEffect(.clear.interactive(), in: .circle)
                 Text(title)
                     .font(.caption)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white.opacity(0.92))
             }
         }
         .buttonStyle(.plain)

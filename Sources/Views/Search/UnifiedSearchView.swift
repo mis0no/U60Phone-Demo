@@ -193,7 +193,7 @@ private struct UnifiedSearchContent: View {
                         }
 
                         ForEach(Array(displayedConversations.enumerated()), id: \.element.id) { idx, conv in
-                            let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
+                            let matchedContact = store.contact(matching: conv.phoneNumber)
                             let isRowSelected = selectedConversationID == conv.id
                             HStack(spacing: 0) {
                                 Button {
@@ -201,14 +201,13 @@ private struct UnifiedSearchContent: View {
                                     selectedConversationID = conv.id
                                 } label: {
                                     HStack(spacing: 12) {
-                                        ContactAvatarView(
-                                            initials: conv.avatarInitials,
-                                            symbol: conv.avatarSymbol,
-                                            imageData: matchedImage,
-                                            style: conv.avatarHue,
-                                            size: 40,
-                                            roundedSquare: matchedImage != nil
-                                        )
+                                        if let matchedContact {
+                                            ContactAvatarView(contact: matchedContact, size: 40)
+                                        } else if conv.isServiceSender {
+                                            ContactAvatarView(initials: conv.avatarInitials, symbol: conv.avatarSymbol, size: 40)
+                                        } else {
+                                            ContactAvatarView(initials: "", size: 40, isUnknownCaller: true)
+                                        }
                                         VStack(alignment: .leading, spacing: 3) {
                                             HStack {
                                                 Text(conv.senderName)

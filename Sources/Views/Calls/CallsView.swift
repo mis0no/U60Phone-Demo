@@ -208,13 +208,19 @@ struct CallsView: View {
                                 Button {
                                     store.simulateIncomingCall()
                                 } label: {
-                                    Label("触发模拟联通来电", systemImage: "phone.arrow.down.left")
+                                    Label("触发模拟来电（立即）", systemImage: "phone.arrow.down.left")
+                                }
+
+                                Button {
+                                    store.scheduleDelayedIncomingCall(seconds: 5)
+                                } label: {
+                                    Label("5 秒后触发锁屏 CallKit 来电", systemImage: "lock.fill")
                                 }
 
                                 Button {
                                     store.simulateIncomingOTPSMS()
                                 } label: {
-                                    Label("触发模拟银行验证码", systemImage: "message.badge.filled.fill")
+                                    Label("触发模拟银行验证码（含系统通知）", systemImage: "message.badge.filled.fill")
                                 }
                             }
                         } label: {
@@ -346,14 +352,7 @@ private struct AddToExistingContactSheet: View {
                             onSelect(contact)
                         } label: {
                             HStack(spacing: 12) {
-                                ContactAvatarView(
-                                    initials: contact.avatarInitials,
-                                    symbol: contact.avatarSymbol,
-                                    imageData: contact.avatarImageData,
-                                    style: contact.avatarHue,
-                                    size: 38,
-                                    roundedSquare: contact.avatarImageData != nil
-                                )
+                                ContactAvatarView(contact: contact, size: 38)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(contact.name)
                                         .font(.body.weight(.medium))

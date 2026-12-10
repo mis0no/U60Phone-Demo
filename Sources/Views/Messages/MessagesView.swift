@@ -71,10 +71,10 @@ struct MessagesView: View {
                         .listRowBackground(Color.clear)
                     } else {
                         ForEach(listConversations) { conv in
-                            let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
+                            let matchedContact = store.contact(matching: conv.phoneNumber)
                             let isRowSelected = navPath.last == conv.id
                             NavigationLink(value: conv.id) {
-                                ConversationRow(conversation: conv, avatarImageData: matchedImage)
+                                ConversationRow(conversation: conv, matchedContact: matchedContact)
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
                             .listRowInsets(EdgeInsets())
@@ -581,7 +581,7 @@ private struct PureChatBubblePreview: View {
 /// 左边距 8pt -> 蓝点 10pt -> 间距 8pt -> 头像 45pt (左缘 26pt) -> 间距 12pt -> 文字 (左缘 83pt)
 private struct ConversationRow: View {
     let conversation: SMSConversation
-    let avatarImageData: Data?
+    let matchedContact: PhoneContact?
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
@@ -591,14 +591,19 @@ private struct ConversationRow: View {
                 .padding(.leading, 8)
                 .padding(.trailing, 8)
 
-            ContactAvatarView(
-                initials: conversation.avatarInitials,
-                symbol: conversation.avatarSymbol,
-                imageData: avatarImageData,
-                style: conversation.avatarHue,
-                size: 45,
-                roundedSquare: avatarImageData != nil
-            )
+            Group {
+                if let matchedContact {
+                    ContactAvatarView(contact: matchedContact, size: 45)
+                } else if conversation.isServiceSender {
+                    ContactAvatarView(
+                        initials: conversation.avatarInitials,
+                        symbol: conversation.avatarSymbol,
+                        size: 45
+                    )
+                } else {
+                    ContactAvatarView(initials: "", size: 45, isUnknownCaller: true)
+                }
+            }
             .padding(.trailing, 12)
 
             VStack(alignment: .leading, spacing: 3) {

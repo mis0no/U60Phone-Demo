@@ -102,21 +102,37 @@ struct DeviceDashboardSheet: View {
                     }
                 }
 
-                // Demo 实时体验测试区
-                Section("Demo 交互测试") {
+                // Demo 实时体验测试区（真系统 CallKit / 通讯录 / 本地通知集成）
+                Section("真系统能力体验测试") {
                     Button {
                         dismiss()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                             store.simulateIncomingCall()
                         }
                     } label: {
-                        Label("触发一次联通 VoLTE 全屏来电", systemImage: "phone.arrow.down.left.fill")
+                        Label("触发一次全屏来电（同步 CallKit）", systemImage: "phone.arrow.down.left.fill")
+                    }
+
+                    Button {
+                        dismiss()
+                        store.scheduleDelayedIncomingCall(seconds: 5)
+                    } label: {
+                        Label("5 秒后触发锁屏 CallKit 来电（可锁屏体验壁纸模糊）", systemImage: "lock.iphone")
                     }
 
                     Button {
                         store.simulateIncomingOTPSMS()
                     } label: {
-                        Label("触发一条银行验证码短信推送", systemImage: "message.badge.filled.fill")
+                        Label("触发模拟验证码短信（含真实 iOS 通知横幅）", systemImage: "message.badge.filled.fill")
+                    }
+
+                    Button {
+                        Task { await store.syncSystemContacts(showFeedback: true) }
+                    } label: {
+                        Label(
+                            store.hasLoadedSystemContacts ? "重新同步系统通讯录（已连接）" : "授权并读取系统通讯录",
+                            systemImage: "person.crop.circle.badge.checkmark"
+                        )
                     }
 
                     Button {

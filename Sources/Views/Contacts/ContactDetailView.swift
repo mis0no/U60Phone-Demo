@@ -3,6 +3,7 @@ import UIKit
 
 struct ContactDetailView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     let contactID: UUID?
     let fallbackContact: PhoneContact?
 
@@ -34,21 +35,15 @@ struct ContactDetailView: View {
     var body: some View {
         Group {
             if let contact = resolvedContact {
-                let posterColors = PosterPaletteExtractor.gradientColors(for: contact.avatarImageData)
+                let usesDarkStatusBar = (colorScheme == .light && contact.avatarImageData == nil)
 
                 ZStack {
-                    // 全屏沉浸式海报渐变（直通状态栏与灵动岛后方；有头像自动取色，无头像使用 Sitong Dong 默认深紫灰渐变）
-                    LinearGradient(
-                        colors: posterColors,
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .ignoresSafeArea()
+                    // 原生 3×3 MeshGradient 日/夜自适应全屏海报，为上层 .glassEffect(.clear) 提供真实光学折射
+                    PosterMeshBackgroundView(imageData: contact.avatarImageData)
 
                     // 整个名片页面作为一个统一滚动视图上下滑动（多号码卡片固定完整高度不内部裁切）
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 0) {
-                            // 顶部居中大头像（默认完整展示不裁切，上滑时随页面平滑进入顶部渐隐区）
                             heroAvatar(for: contact)
                                 .padding(.top, 10)
 
@@ -60,42 +55,39 @@ struct ContactDetailView: View {
                                 .padding(.top, 18)
                                 .padding(.horizontal, 24)
 
-                            // 4 颗实测 60x60pt 圆形液态玻璃按钮（间距 10pt，无底部文字，内部 100% 纯白实心图标）
-                            GlassEffectContainer(spacing: 10) {
-                                HStack(spacing: 10) {
-                                    posterActionCircle(symbol: "message.fill") {
-                                        _ = store.startOrOpenConversation(recipient: contact.phoneNumber, initialText: "")
-                                        store.selectedTab = .messages
-                                        store.showToast("已打开与「\(contact.name)」的信息", symbol: "message.fill")
-                                    }
+                            // 4 颗 62×62pt 纯原生高透光 .glassEffect(.clear.interactive(), in: .circle) 按钮（间距 10pt，纯白实心图标）
+                            HStack(spacing: 10) {
+                                posterActionCircle(symbol: "message.fill") {
+                                    _ = store.startOrOpenConversation(recipient: contact.phoneNumber, initialText: "")
+                                    store.selectedTab = .messages
+                                    store.showToast("已打开与「\(contact.name)」的信息", symbol: "message.fill")
+                                }
 
-                                    posterActionCircle(symbol: "phone.fill") {
-                                        store.startOutgoingCall(
-                                            name: contact.name,
-                                            number: contact.phoneNumber,
-                                            region: contact.region
-                                        )
-                                    }
+                                posterActionCircle(symbol: "phone.fill") {
+                                    store.startOutgoingCall(
+                                        name: contact.name,
+                                        number: contact.phoneNumber,
+                                        region: contact.region
+                                    )
+                                }
 
-                                    posterActionCircle(symbol: "doc.on.doc.fill") {
-                                        let allPhones = contact.allPhoneNumbers.map(\.number).joined(separator: "\n")
-                                        UIPasteboard.general.string = allPhones
-                                        Haptics.success()
-                                        store.showToast("已复制号码 \(contact.phoneNumber)", symbol: "doc.on.doc.fill")
-                                    }
+                                posterActionCircle(symbol: "doc.on.doc.fill") {
+                                    let allPhones = contact.allPhoneNumbers.map(\.number).joined(separator: "\n")
+                                    UIPasteboard.general.string = allPhones
+                                    Haptics.success()
+                                    store.showToast("已复制号码 \(contact.phoneNumber)", symbol: "doc.on.doc.fill")
+                                }
 
-                                    // 收藏按钮默认 100% 纯白实心，点击收藏后高亮系统黄提供明确反馈
-                                    posterActionCircle(
-                                        symbol: "star.fill",
-                                        iconColor: contact.isFavorite ? Color(red: 1.0, green: 0.84, blue: 0.04) : .white
-                                    ) {
-                                        toggleFavorite(contact)
-                                    }
+                                posterActionCircle(
+                                    symbol: "star.fill",
+                                    iconColor: contact.isFavorite ? Color(red: 1.0, green: 0.84, blue: 0.04) : .white
+                                ) {
+                                    toggleFavorite(contact)
                                 }
                             }
                             .padding(.top, 18)
 
-                            // 仅保留全部电话号码单卡（严格按 Apple 截图像素实测：外边距 16pt / 圆角 26pt / 单行 67pt / 左右内边距与分隔线内缩 20pt）
+                            // 仅保留全部电话号码单卡（柔和半透明底、零人工硬描边）
                             phoneNumbersCard(for: contact)
                                 .padding(.top, 20)
                                 .padding(.horizontal, 16)
@@ -105,7 +97,7 @@ struct ContactDetailView: View {
                     .scrollEdgeEffectStyle(.soft, for: .top)
                 }
                 .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                .toolbarColorScheme(.dark, for: .navigationBar)
+                .toolbarColorScheme(usesDarkStatusBar ? .light : .dark, for: .navigationBar)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -136,18 +128,17 @@ struct ContactDetailView: View {
     @ViewBuilder
     private func heroAvatar(for contact: PhoneContact) -> some View {
         if let data = contact.avatarImageData, let uiImage = UIImage(data: data) {
-            // 有头像（Apple / 阿里云 / 真实通讯录照片）：按 iPhone 18 Pro 实测 225×225pt 圆角矩形头像
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()
                 .frame(width: 225, height: 225)
                 .clipShape(RoundedRectangle(cornerRadius: 50, style: .continuous))
         } else {
-            // 无头像（如 Sitong Dong）：仅在名片页使用原生 iOS 26/27 巨大 225pt 圆形透明液态玻璃控件（.glassEffect(.clear)），零假白边
+            // 纯原生高透光 .glassEffect(.clear, in: .circle) 225pt 圆形液态玻璃，零人工描边与假填充
             ZStack {
                 Text(contact.resolvedMonogram)
                     .font(.system(size: 92, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.94))
+                    .foregroundStyle(.white.opacity(0.95))
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
                     .padding(.horizontal, 20)
@@ -169,7 +160,7 @@ struct ContactDetailView: View {
                 .frame(width: 62, height: 62)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffect(.clear.interactive(), in: .circle)
     }
 
     private func phoneNumbersCard(for contact: PhoneContact) -> some View {
@@ -208,23 +199,22 @@ struct ContactDetailView: View {
                     }
                     .padding(.horizontal, 20)
                     .frame(maxWidth: .infinity, minHeight: 67, alignment: .leading)
-                    .background(flashedPhoneID == entry.id ? Color.white.opacity(0.20) : Color.clear)
+                    .background(flashedPhoneID == entry.id ? Color.white.opacity(0.18) : Color.clear)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PosterRowPressStyle())
 
                 if idx < items.count - 1 {
                     Rectangle()
-                        .fill(.white.opacity(0.18))
+                        .fill(.white.opacity(0.16))
                         .frame(height: 0.5)
                         .padding(.horizontal, 20)
                 }
             }
         }
-        .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(.white.opacity(0.16), lineWidth: 0.5)
+        .background(
+            Color.white.opacity(colorScheme == .dark ? 0.10 : 0.15),
+            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
         )
     }
 

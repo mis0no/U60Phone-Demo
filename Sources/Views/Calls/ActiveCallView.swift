@@ -1,8 +1,12 @@
 import SwiftUI
+import UIKit
 
 struct ActiveCallView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     let session: CallSession
+
+    @State private var showingCallerSheet = false
 
     private let inCallKeys: [[(String, String)]] = [
         [("1", ""), ("2", "ABC"), ("3", "DEF")],
@@ -15,89 +19,73 @@ struct ActiveCallView: View {
         store.contact(matching: session.phoneNumber)
     }
 
-    var body: some View {
-        let posterColors = PosterPaletteExtractor.gradientColors(for: matchedContact?.avatarImageData)
+    /// 方案 A：正常网络（<180ms 且 IMS 已注册）顶栏 100% 留白；仅高延迟或异常时浮现提示
+    private var networkWarningText: String? {
+        if !store.gateway.imsRegistered {
+            return "网关重连中"
+        }
+        if store.gateway.relayLatencyMs >= 180 {
+            return "网络波动 · \(store.gateway.relayLatencyMs)ms"
+        }
+        return nil
+    }
 
+    var body: some View {
         ZStack {
-            LinearGradient(
-                colors: posterColors,
-                startPoint: .top,
-                endPoint: .bottom
+            // 仅保留 2 种原生背景逻辑：有联系人照片 -> 全屏照片实时高斯模糊；其余 -> 日/夜自适应 3×3 MeshGradient 海报
+            PosterMeshBackgroundView(
+                imageData: matchedContact?.avatarImageData,
+                blurPhotoForCallScreen: true
             )
-            .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // 顶部左：录音状态液态玻璃按钮；右：香港阿里云中继延迟
-                HStack {
-                    Button {
-                        Haptics.light()
-                        store.activeCall?.isRecording.toggle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(session.isRecording ? Color.red : Color.gray)
-                                .frame(width: 8, height: 8)
-                            Text(session.isRecording ? "录音中" : "已暂停录音")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                // 顶部：遵循方案 A，正常通话完全留白，仅网络异常时才浮现高透光提示胶囊
+                if let warning = networkWarningText {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(store.gateway.imsRegistered ? Color.yellow : Color.red)
+                            .frame(width: 7, height: 7)
+                        Text(warning)
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.white)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(
-                        session.isRecording ? .regular.tint(.red.opacity(0.4)).interactive() : .regular.interactive(),
-                        in: .capsule
-                    )
-
-                    Spacer()
-
-                    HStack(spacing: 5) {
-                        Image(systemName: "waveform")
-                            .font(.caption2)
-                            .foregroundStyle(.green)
-                        Text("香港阿里云 · \(store.gateway.relayLatencyMs)ms")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
-                    .glassEffect(.regular, in: .capsule)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .glassEffect(.clear, in: .capsule)
+                    .padding(.top, 12)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
 
-                // 顶部居中通话人 + 实时计时器
+                // 顶部居中通话计时 + 36pt 大号姓名/号码 + 归属地
                 VStack(spacing: 6) {
                     if let connectedAt = session.connectedAt {
                         TimelineView(.periodic(from: connectedAt, by: 1.0)) { context in
                             let elapsed = max(0, Int(context.date.timeIntervalSince(connectedAt)))
                             Text(NativeTimeFormatter.timerString(seconds: elapsed))
                                 .font(.title3.monospacedDigit().weight(.medium))
-                                .foregroundStyle(.white.opacity(0.82))
+                                .foregroundStyle(.white.opacity(0.80))
                         }
                     } else {
-                        Text("正在通过家中联通 VoLTE 呼叫…")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.75))
+                        Text("正在呼叫…")
+                            .font(.title3.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.76))
                     }
 
                     Text(session.showInCallKeypad && !session.dtmfEntered.isEmpty ? session.dtmfEntered : session.displayName)
-                        .font(.system(size: 34, weight: .semibold))
+                        .font(.system(size: 36, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                        .minimumScaleFactor(0.55)
 
                     if !session.showInCallKeypad {
-                        Text("\(session.region) · 中国联通")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.68))
+                        Text(session.region)
+                            .font(.title3.weight(.regular))
+                            .foregroundStyle(.white.opacity(0.76))
                     }
                 }
-                .padding(.top, 24)
+                .padding(.top, networkWarningText == nil ? 44 : 18)
                 .padding(.horizontal, 24)
 
-                // 中间区域：实时字幕 / 通话中拨号键盘 / 动态波形
                 Spacer(minLength: 16)
 
                 if session.showInCallKeypad {
@@ -106,91 +94,70 @@ struct ActiveCallView: View {
                 } else if session.showLiveCaptions {
                     liveCaptionsPanel
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
-                } else {
-                    VStack(spacing: 16) {
-                        // 100% 同步联系人头像规则：通讯录联系人展示统一头像/首字，陌生号码展示原生 person.crop.circle.fill
-                        if let matchedContact {
-                            ContactAvatarView(contact: matchedContact, size: 112)
-                        } else {
-                            ContactAvatarView(initials: "", size: 112, isUnknownCaller: true)
-                        }
-                        LiveAudioWaveformView(
-                            isActive: session.isAnswered && !session.isMuted,
-                            tint: .white,
-                            barCount: 20
-                        )
-                    }
                 }
 
                 Spacer(minLength: 20)
 
-                // 底部 2x3 圆形液态玻璃控制矩阵 + 挂断键
+                // 底部 3×2 原生液态玻璃控制钮（6 颗全部正式版可落地）+ 居中挂断键
                 VStack(spacing: 28) {
                     if !session.showInCallKeypad {
-                        GlassEffectContainer(spacing: 26) {
-                            VStack(spacing: 20) {
-                                HStack(spacing: 26) {
-                                    callControlTile(
-                                        title: "扬声器",
-                                        symbol: "speaker.wave.3.fill",
-                                        isSelected: session.isSpeakerOn
-                                    ) {
-                                        Haptics.light()
-                                        store.activeCall?.isSpeakerOn.toggle()
-                                    }
+                        VStack(spacing: 22) {
+                            HStack(spacing: 26) {
+                                callControlTile(
+                                    title: "扬声器",
+                                    symbol: "speaker.wave.3.fill",
+                                    isSelected: session.isSpeakerOn,
+                                    activeIconColor: .black
+                                ) {
+                                    store.toggleActiveCallSpeaker()
+                                }
 
-                                    callControlTile(
-                                        title: "静音",
-                                        symbol: session.isMuted ? "mic.slash.fill" : "mic.fill",
-                                        isSelected: session.isMuted
-                                    ) {
-                                        Haptics.light()
-                                        store.activeCall?.isMuted.toggle()
-                                    }
+                                callControlTile(
+                                    title: "静音",
+                                    symbol: "mic.slash.fill",
+                                    isSelected: session.isMuted,
+                                    activeIconColor: .red
+                                ) {
+                                    store.toggleActiveCallMute()
+                                }
 
-                                    callControlTile(
-                                        title: "拨号键盘",
-                                        symbol: "circle.grid.3x3.fill",
-                                        isSelected: session.showInCallKeypad
-                                    ) {
-                                        Haptics.light()
-                                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                            store.activeCall?.showInCallKeypad = true
-                                        }
+                                callControlTile(
+                                    title: "拨号键盘",
+                                    symbol: "circle.grid.3x3.fill",
+                                    isSelected: session.showInCallKeypad,
+                                    activeIconColor: .black
+                                ) {
+                                    Haptics.light()
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                        store.activeCall?.showInCallKeypad = true
+                                        store.activeCall?.showLiveCaptions = false
+                                    }
+                                }
+                            }
+
+                            HStack(spacing: 26) {
+                                recordingControlTile
+
+                                callControlTile(
+                                    title: "实时转写",
+                                    symbol: "captions.bubble.fill",
+                                    isSelected: session.showLiveCaptions,
+                                    activeIconColor: .blue
+                                ) {
+                                    Haptics.light()
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                        store.activeCall?.showLiveCaptions.toggle()
                                     }
                                 }
 
-                                HStack(spacing: 26) {
-                                    callControlTile(
-                                        title: "录音",
-                                        symbol: "record.circle",
-                                        isSelected: session.isRecording,
-                                        activeTint: .red
-                                    ) {
-                                        Haptics.light()
-                                        store.activeCall?.isRecording.toggle()
-                                    }
-
-                                    callControlTile(
-                                        title: "实时转写",
-                                        symbol: "captions.bubble.fill",
-                                        isSelected: session.showLiveCaptions,
-                                        activeTint: .indigo
-                                    ) {
-                                        Haptics.light()
-                                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                            store.activeCall?.showLiveCaptions.toggle()
-                                        }
-                                    }
-
-                                    callControlTile(
-                                        title: "AI 答录",
-                                        symbol: "sparkles",
-                                        isSelected: false
-                                    ) {
-                                        Haptics.light()
-                                        store.showToast("AI 自动答录将在正式版中接入端侧模型", symbol: "sparkles")
-                                    }
+                                callControlTile(
+                                    title: "联系人",
+                                    symbol: "person.crop.circle",
+                                    isSelected: showingCallerSheet,
+                                    activeIconColor: .black
+                                ) {
+                                    Haptics.light()
+                                    showingCallerSheet = true
                                 }
                             }
                         }
@@ -230,36 +197,74 @@ struct ActiveCallView: View {
                 .padding(.bottom, 44)
             }
         }
-        .preferredColorScheme(.dark)
+        // 严格使用系统原生底部 .sheet 拉起联系人名片页（支持已知 & 未知联系人双态）
+        .sheet(isPresented: $showingCallerSheet) {
+            InCallCallerCardSheet(
+                phoneNumber: session.phoneNumber,
+                displayName: session.displayName,
+                region: session.region,
+                matchedContact: matchedContact
+            )
+        }
     }
 
+    @ViewBuilder
+    private var recordingControlTile: some View {
+        if session.isRecording, let connectedAt = session.connectedAt {
+            TimelineView(.periodic(from: connectedAt, by: 1.0)) { ctx in
+                let elapsed = max(0, Int(ctx.date.timeIntervalSince(connectedAt)))
+                callControlTile(
+                    title: NativeTimeFormatter.timerString(seconds: elapsed),
+                    symbol: "record.circle",
+                    isSelected: true,
+                    activeIconColor: .red
+                ) {
+                    Haptics.light()
+                    store.activeCall?.isRecording.toggle()
+                }
+            }
+        } else {
+            callControlTile(
+                title: "录音",
+                symbol: "record.circle",
+                isSelected: session.isRecording,
+                activeIconColor: .red
+            ) {
+                Haptics.light()
+                store.activeCall?.isRecording.toggle()
+            }
+        }
+    }
+
+    /// 严格复刻系统通话页按钮：未激活 = 原生 .glassEffect(.clear.interactive()) + 白图标；
+    /// 激活 = 纯白亮面圆盘 + 语义色图标 + 原生 .interactive() 液态玻璃弹性
     private func callControlTile(
         title: String,
         symbol: String,
         isSelected: Bool,
-        activeTint: Color = .white,
+        activeIconColor: Color,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(isSelected && activeTint == .white ? Color.black : Color.white)
-                    .frame(width: 72, height: 72)
-                    .background(
-                        isSelected && activeTint == .white ? Color.white : Color.clear,
-                        in: Circle()
-                    )
-                    .glassEffect(
-                        isSelected && activeTint != .white
-                            ? .regular.tint(activeTint).interactive()
-                            : .regular.interactive(),
-                        in: .circle
-                    )
+                ZStack {
+                    if isSelected {
+                        Circle()
+                            .fill(Color.white)
+                    }
+                    Image(systemName: symbol)
+                        .font(.system(size: 27, weight: .medium))
+                        .foregroundStyle(isSelected ? activeIconColor : Color.white)
+                }
+                .frame(width: 74, height: 74)
+                .glassEffect(
+                    isSelected ? .regular.interactive() : .clear.interactive(),
+                    in: .circle
+                )
 
                 Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.88))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.92))
             }
         }
         .buttonStyle(.plain)
@@ -270,11 +275,11 @@ struct ActiveCallView: View {
             HStack {
                 Label("端侧实时语音转写", systemImage: "captions.bubble.fill")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white.opacity(0.9))
                 Spacer()
                 Text("Opus 8kHz")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.65))
             }
 
             ScrollView {
@@ -282,7 +287,7 @@ struct ActiveCallView: View {
                     if session.liveCaptionLines.isEmpty {
                         Text("正在监听通话语音流…")
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(.white.opacity(0.7))
                     } else {
                         ForEach(session.liveCaptionLines) { line in
                             VStack(alignment: .leading, spacing: 2) {
@@ -301,12 +306,11 @@ struct ActiveCallView: View {
             .frame(maxHeight: 160)
         }
         .padding(16)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .glassEffect(.clear, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.horizontal, 22)
     }
 
     private var inCallKeypadGrid: some View {
-        // 复用与主拨号键盘完全一致的零延迟丝滑液态玻璃按键（无马达震动、无共享 GlassEffectContainer 阻塞）
         VStack(spacing: 14) {
             ForEach(inCallKeys.indices, id: \.self) { row in
                 HStack(spacing: 22) {
@@ -316,6 +320,7 @@ struct ActiveCallView: View {
                             letters: letters,
                             buttonSize: 72,
                             forceWhiteForeground: true,
+                            useClearGlass: true,
                             onTouchDown: {
                                 DTMFTonePlayer.play(for: digit)
                                 store.activeCall?.dtmfEntered.append(digit)
@@ -323,6 +328,292 @@ struct ActiveCallView: View {
                             onLongPressZero: nil
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/// 通话中原生底部拉起名片 Sheet（严格区分已知联系人 & 未知联系人，复刻系统 iOS 27 原生样式与操作）
+private struct InCallCallerCardSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    let phoneNumber: String
+    let displayName: String
+    let region: String
+    let matchedContact: PhoneContact?
+
+    @State private var showingNewContactSheet = false
+    @State private var showingAddToExisting = false
+    @State private var showingShareSheet = false
+
+    private var currentContact: PhoneContact? {
+        store.contact(matching: phoneNumber) ?? matchedContact
+    }
+
+    private var cardBackground: Color {
+        Color.white.opacity(colorScheme == .dark ? 0.10 : 0.15)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                PosterMeshBackgroundView(imageData: currentContact?.avatarImageData)
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        sheetHeroAvatar
+                            .padding(.top, 8)
+
+                        Text(currentContact?.name ?? displayName)
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 16)
+                            .padding(.horizontal, 24)
+
+                        if currentContact == nil {
+                            Text("未知号码")
+                                .font(.caption.weight(.semibold))
+                                .tracking(0.8)
+                                .foregroundStyle(.white.opacity(0.76))
+                                .padding(.top, 3)
+                        }
+
+                        // 4 颗 62pt 纯原生 .glassEffect(.clear.interactive(), in: .circle) 按钮
+                        HStack(spacing: 10) {
+                            sheetActionButton(symbol: "message.fill") {
+                                dismiss()
+                                _ = store.startOrOpenConversation(recipient: phoneNumber, initialText: "")
+                                store.selectedTab = .messages
+                            }
+                            sheetActionButton(symbol: "phone.fill") {
+                                dismiss()
+                            }
+                            sheetActionButton(symbol: "doc.on.doc.fill") {
+                                UIPasteboard.general.string = phoneNumber
+                                Haptics.success()
+                                store.showToast("已复制号码 \(phoneNumber)", symbol: "doc.on.doc.fill")
+                            }
+                            sheetActionButton(
+                                symbol: "star.fill",
+                                iconColor: (currentContact?.isFavorite == true) ? Color(red: 1.0, green: 0.84, blue: 0.04) : .white
+                            ) {
+                                if let c = currentContact, let idx = store.contacts.firstIndex(where: { $0.id == c.id }) {
+                                    store.contacts[idx].isFavorite.toggle()
+                                } else {
+                                    showingNewContactSheet = true
+                                }
+                            }
+                        }
+                        .padding(.top, 18)
+
+                        // 号码单卡
+                        phoneCard
+                            .padding(.top, 20)
+                            .padding(.horizontal, 16)
+
+                        // 未知联系人专属原生操作卡片（共享 / 新建联系人 / 添加到现有联系人）
+                        if currentContact == nil {
+                            unknownActionsCard
+                                .padding(.top, 14)
+                                .padding(.horizontal, 16)
+                        }
+                    }
+                    .padding(.bottom, 36)
+                }
+                .scrollEdgeEffectStyle(.soft, for: .top)
+            }
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // 左上角系统蓝圆形 ✓ 关闭钮（对齐 iOS 27 原生 Sheet 截图）
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.blue)
+                }
+
+                if currentContact != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("编辑") {
+                            showingNewContactSheet = true
+                        }
+                        .fontWeight(.medium)
+                    }
+                }
+            }
+            .sheet(isPresented: $showingNewContactSheet) {
+                SystemNewContactSheet(
+                    prefillName: currentContact?.name,
+                    prefillPhone: phoneNumber
+                ) { created in
+                    showingNewContactSheet = false
+                    if let created {
+                        store.addContact(created)
+                        store.activeCall?.displayName = created.name
+                    }
+                }
+                .ignoresSafeArea()
+            }
+            .sheet(isPresented: $showingAddToExisting) {
+                InCallAddToExistingSheet(phoneNumber: phoneNumber) { target in
+                    store.addPhoneNumber(phoneNumber, toContactID: target.id)
+                    store.activeCall?.displayName = target.name
+                    showingAddToExisting = false
+                }
+            }
+            .sheet(isPresented: $showingShareSheet) {
+                NativeShareSheet(items: ["\(currentContact?.name ?? displayName)\n\(phoneNumber)"])
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sheetHeroAvatar: some View {
+        if let contact = currentContact, let data = contact.avatarImageData, let uiImage = UIImage(data: data) {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 210, height: 210)
+                .clipShape(RoundedRectangle(cornerRadius: 48, style: .continuous))
+        } else if let contact = currentContact {
+            ZStack {
+                Text(contact.resolvedMonogram)
+                    .font(.system(size: 86, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.95))
+            }
+            .frame(width: 210, height: 210)
+            .glassEffect(.clear, in: .circle)
+        } else {
+            ZStack {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .clear)
+                    .frame(width: 200, height: 200)
+            }
+            .frame(width: 210, height: 210)
+            .glassEffect(.clear, in: .circle)
+        }
+    }
+
+    private func sheetActionButton(symbol: String, iconColor: Color = .white, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(iconColor)
+                .frame(width: 60, height: 60)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.clear.interactive(), in: .circle)
+    }
+
+    private var phoneCard: some View {
+        let numbers = currentContact?.allPhoneNumbers ?? [LabeledPhoneNumber(label: "电话", number: phoneNumber)]
+        return VStack(spacing: 0) {
+            ForEach(Array(numbers.enumerated()), id: \.element.id) { idx, entry in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entry.label)
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.84))
+                        Text(entry.number)
+                            .font(.system(size: 17))
+                            .foregroundStyle(.white)
+                    }
+                    Spacer()
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
+
+                if idx < numbers.count - 1 {
+                    Rectangle()
+                        .fill(.white.opacity(0.16))
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 20)
+                }
+            }
+        }
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var unknownActionsCard: some View {
+        VStack(spacing: 0) {
+            actionRow("共享联系人") {
+                showingShareSheet = true
+            }
+            Rectangle().fill(.white.opacity(0.16)).frame(height: 0.5).padding(.horizontal, 20)
+            actionRow("新建联系人") {
+                showingNewContactSheet = true
+            }
+            Rectangle().fill(.white.opacity(0.16)).frame(height: 0.5).padding(.horizontal, 20)
+            actionRow("添加到现有联系人") {
+                showingAddToExisting = true
+            }
+        }
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func actionRow(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(.white)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct InCallAddToExistingSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let phoneNumber: String
+    let onSelect: (PhoneContact) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List(store.contacts) { contact in
+                Button {
+                    onSelect(contact)
+                } label: {
+                    HStack(spacing: 12) {
+                        ContactAvatarView(contact: contact, size: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(contact.name)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Text(contact.phoneNumber)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("添加到现有联系人")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
                 }
             }
         }

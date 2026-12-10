@@ -24,6 +24,10 @@ struct ConversationDetailView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 3) {
+                            // 为顶部独立悬浮 58pt 头像 + 30pt 名字液态玻璃胶囊留出呼吸空间，上滑时气泡从后方渐隐滑过
+                            Color.clear
+                                .frame(height: 82)
+
                             // 顶部短信渠道说明（与 iOS 27 信息风格一致）
                             VStack(spacing: 3) {
                                 Text("短信 · 中国联通")
@@ -35,7 +39,7 @@ struct ConversationDetailView: View {
                                         .foregroundStyle(.tertiary)
                                 }
                             }
-                            .padding(.top, 14)
+                            .padding(.top, 6)
                             .padding(.bottom, 12)
 
                             let totalCount = conversation.messages.count
@@ -112,6 +116,10 @@ struct ConversationDetailView: View {
                     .safeAreaInset(edge: .bottom) {
                         liquidGlassComposerBar(conversation: conversation)
                     }
+                    // 严格复刻 iOS 27 原生信息对话页顶栏：独立 58pt 同步头像 + 下方微叠 30pt 纯原生液态玻璃「联系人 ›」胶囊
+                    .overlay(alignment: .top) {
+                        floatingContactHeader(for: conversation)
+                    }
                     .onChange(of: conversation.messages.count) { _, _ in
                         if let lastID = conversation.messages.last?.id {
                             withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
@@ -128,35 +136,7 @@ struct ConversationDetailView: View {
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    // 顶部居中联系人 Banner：点击跳转到联系人详情页（不再直接拨号）
-                    ToolbarItem(placement: .principal) {
-                        Button {
-                            selectedContactForDetail = store.resolveContact(for: conversation)
-                        } label: {
-                            HStack(spacing: 7) {
-                                ContactAvatarView(
-                                    initials: conversation.avatarInitials,
-                                    symbol: conversation.avatarSymbol,
-                                    style: conversation.avatarHue,
-                                    size: 28
-                                )
-                                HStack(spacing: 3) {
-                                    Text(conversation.senderName)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    // 右侧电话按钮保留一键拨号功能
+                    // 右侧电话按钮保留一键拨号功能（左侧返回键与右侧电话键均保持纯原生导航栏液态玻璃）
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             store.startOutgoingCall(
@@ -176,6 +156,47 @@ struct ConversationDetailView: View {
                 ContentUnavailableView("对话不存在", systemImage: "message.fill")
             }
         }
+    }
+
+    @ViewBuilder
+    private func floatingContactHeader(for conversation: SMSConversation) -> some View {
+        let matchedContact = store.contact(matching: conversation.phoneNumber)
+        Button {
+            selectedContactForDetail = store.resolveContact(for: conversation)
+        } label: {
+            VStack(spacing: -5) {
+                Group {
+                    if let matchedContact {
+                        ContactAvatarView(contact: matchedContact, size: 58)
+                    } else if conversation.isServiceSender {
+                        ContactAvatarView(
+                            initials: conversation.avatarInitials,
+                            symbol: conversation.avatarSymbol,
+                            size: 58
+                        )
+                    } else {
+                        ContactAvatarView(initials: "", size: 58, isUnknownCaller: true)
+                    }
+                }
+                .zIndex(1)
+
+                HStack(spacing: 4) {
+                    Text(conversation.senderName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 13)
+                .frame(height: 30)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .zIndex(2)
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
     }
 
     /// 模拟原生信息 App 滑到顶/底时气泡之间的连锁弹簧压缩与回弹

@@ -197,6 +197,7 @@ struct KeypadGlassDigitButton: View {
     let letters: String
     var buttonSize: CGFloat = 78
     var forceWhiteForeground: Bool = false
+    var useClearGlass: Bool = false
     let onTouchDown: () -> Void
     let onLongPressZero: (() -> Void)?
 
@@ -236,24 +237,17 @@ struct KeypadGlassDigitButton: View {
     var body: some View {
         ZStack {
             ZStack {
-                // 真实 iOS 27 Liquid Glass 光学材质圆盘
+                // 纯粹原生 iOS 27 Liquid Glass（主拨号页用 .regular，通话海报页用高透 .clear），零人工描边与假高光
                 Circle()
                     .fill(.clear)
-                    .glassEffect(.regular, in: .circle)
+                    .glassEffect(useClearGlass ? .clear : .regular, in: .circle)
 
-                // 按下瞬间的液态玻璃内部高光漫射
+                // 仅保留极轻的按压瞬间语义响应，不遮挡真实光学折射
                 Circle()
                     .fill(
                         isDarkAppearance
-                            ? Color.white.opacity(isSwollen ? 0.24 : 0.0)
-                            : Color.black.opacity(isSwollen ? 0.09 : 0.0)
-                    )
-
-                // 高光边缘镜面微亮
-                Circle()
-                    .stroke(
-                        Color.white.opacity(isSwollen ? (isDarkAppearance ? 0.42 : 0.78) : 0.0),
-                        lineWidth: 1.2
+                            ? Color.white.opacity(isSwollen ? 0.14 : 0.0)
+                            : Color.black.opacity(isSwollen ? 0.06 : 0.0)
                     )
 
                 VStack(spacing: 0) {

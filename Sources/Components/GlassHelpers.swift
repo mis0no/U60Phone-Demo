@@ -104,7 +104,6 @@ struct GlassToastBanner: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
         .glassEffect(.regular, in: .capsule)
-        .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
         .padding(.horizontal, 20)
     }
 }
