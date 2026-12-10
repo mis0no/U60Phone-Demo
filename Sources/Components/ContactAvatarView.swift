@@ -12,13 +12,13 @@ struct ContactAvatarView: View {
     var useUnifiedFlatContactStyle: Bool = false
 
     /// 便捷构造：与联系人名片 100% 同步的统一头像（有图展示原图，无图展示统一扁平灰紫圆盘 + 标准英文双首字母/中文姓氏单字）
-    init(contact: PhoneContact, size: CGFloat = 44) {
+    init(contact: PhoneContact, size: CGFloat = 44, forceCircle: Bool = false) {
         self.initials = contact.resolvedMonogram
         self.symbol = nil
         self.imageData = contact.avatarImageData
         self.style = .slate
         self.size = size
-        self.roundedSquare = (contact.avatarImageData != nil)
+        self.roundedSquare = forceCircle ? false : (contact.avatarImageData != nil)
         self.isUnknownCaller = false
         self.useUnifiedFlatContactStyle = true
     }

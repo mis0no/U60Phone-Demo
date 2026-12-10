@@ -136,26 +136,24 @@ struct ContactDetailView: View {
     @ViewBuilder
     private func heroAvatar(for contact: PhoneContact) -> some View {
         if let data = contact.avatarImageData, let uiImage = UIImage(data: data) {
-            // 有头像（Apple / 阿里云 / 真实通讯录照片）：纯扁平圆角头像，取消边框描边与模拟光效
+            // 有头像（Apple / 阿里云 / 真实通讯录照片）：按 iPhone 18 Pro 实测 225×225pt 圆角矩形头像
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()
-                .frame(width: 214, height: 214)
-                .clipShape(RoundedRectangle(cornerRadius: 48, style: .continuous))
+                .frame(width: 225, height: 225)
+                .clipShape(RoundedRectangle(cornerRadius: 50, style: .continuous))
         } else {
-            // 无头像（如 Sitong Dong）：保留 214pt 圆形与居中白色首字母，全面取消边框描边与玻璃光效，纯扁平化设计
+            // 无头像（如 Sitong Dong）：仅在名片页使用原生 iOS 26/27 巨大 225pt 圆形透明液态玻璃控件（.glassEffect(.clear)），零假白边
             ZStack {
-                Circle()
-                    .fill(.white.opacity(0.16))
-
                 Text(contact.resolvedMonogram)
-                    .font(.system(size: 86, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .font(.system(size: 92, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.94))
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 20)
             }
-            .frame(width: 214, height: 214)
+            .frame(width: 225, height: 225)
+            .glassEffect(.clear, in: .circle)
         }
     }
 
@@ -166,9 +164,9 @@ struct ContactDetailView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 23, weight: .semibold))
                 .foregroundStyle(iconColor)
-                .frame(width: 60, height: 60)
+                .frame(width: 62, height: 62)
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)

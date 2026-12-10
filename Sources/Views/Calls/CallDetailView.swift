@@ -3,6 +3,7 @@ import UIKit
 
 struct CallDetailView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     let record: CallRecord
 
     @State private var isPlayingAudio = false
@@ -13,16 +14,13 @@ struct CallDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
-                // 顶部原生联系人头图与液态玻璃快捷按钮（与通讯录/通话列表/联系人名片 100% 同步头像规则）
+                // 顶部按 iPhone 18 Pro 实测 225×225pt 原生大头像（无图/陌生来电采用透明液态玻璃圆盘），下方信息保持上一版不变
                 VStack(spacing: 12) {
-                    if let matchedContact = store.contact(matching: record.phoneNumber) {
-                        ContactAvatarView(contact: matchedContact, size: 92)
-                    } else {
-                        ContactAvatarView(initials: "", size: 92, isUnknownCaller: true)
-                    }
+                    callDetailHeroAvatar
 
                     Text(record.displayName)
                         .font(.title.weight(.bold))
+                        .padding(.top, 4)
 
                     Text("\(record.phoneNumber) · \(record.region)")
                         .font(.subheadline)
@@ -102,6 +100,44 @@ struct CallDetailView: View {
         .onDisappear {
             playbackTask?.cancel()
             isPlayingAudio = false
+        }
+    }
+
+    @ViewBuilder
+    private var callDetailHeroAvatar: some View {
+        let matchedContact = store.contact(matching: record.phoneNumber)
+        let glassTint = Color(red: 0.349, green: 0.357, blue: 0.451)
+            .opacity(colorScheme == .dark ? 0.28 : 0.72)
+
+        if let matchedContact, let data = matchedContact.avatarImageData, let uiImage = UIImage(data: data) {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 225, height: 225)
+                .clipShape(RoundedRectangle(cornerRadius: 50, style: .continuous))
+        } else if let matchedContact {
+            ZStack {
+                Text(matchedContact.resolvedMonogram)
+                    .font(.system(size: 92, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.94))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .padding(.horizontal, 20)
+            }
+            .frame(width: 225, height: 225)
+            .glassEffect(.clear.tint(glassTint), in: .circle)
+        } else {
+            // 陌生来电：严格复刻 iPhone 18 Pro 原生 225pt 圆形透明液态玻璃 + 白色人物剪影
+            ZStack {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .clear)
+                    .frame(width: 214, height: 214)
+            }
+            .frame(width: 225, height: 225)
+            .glassEffect(.clear.tint(glassTint), in: .circle)
         }
     }
 

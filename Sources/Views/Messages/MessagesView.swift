@@ -284,16 +284,23 @@ struct MessagesView: View {
             spacing: 16
         ) {
             ForEach(pinnedConversations) { conv in
-                let matchedImage = store.contact(matching: conv.phoneNumber)?.avatarImageData
+                let matchedContact = store.contact(matching: conv.phoneNumber)
                 VStack(spacing: 7) {
                     ZStack(alignment: .topTrailing) {
-                        ContactAvatarView(
-                            initials: conv.avatarInitials,
-                            symbol: conv.avatarSymbol,
-                            imageData: matchedImage,
-                            style: conv.avatarHue,
-                            size: 76
-                        )
+                        // 100% 同步统一联系人头像规则（通讯录联系人用原图/扁平灰紫+姓氏或首字母，陌生号码用原生剪影）
+                        if let matchedContact {
+                            ContactAvatarView(contact: matchedContact, size: 76, forceCircle: true)
+                        } else if conv.isServiceSender {
+                            ContactAvatarView(
+                                initials: conv.avatarInitials,
+                                symbol: conv.avatarSymbol,
+                                imageData: nil,
+                                style: conv.avatarHue,
+                                size: 76
+                            )
+                        } else {
+                            ContactAvatarView(initials: "", size: 76, isUnknownCaller: true)
+                        }
 
                         if conv.unreadCount > 0 {
                             Circle()
@@ -619,7 +626,7 @@ private struct ConversationRow: View {
                     Text(conversation.lastMessage?.text ?? "暂无消息")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(2, reservesSpace: true)
 
                     Spacer(minLength: 4)
 
@@ -636,5 +643,6 @@ private struct ConversationRow: View {
         }
         .padding(.trailing, 16)
         .padding(.vertical, 10)
+        .frame(minHeight: 86, alignment: .center)
     }
 }

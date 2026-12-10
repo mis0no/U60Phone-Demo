@@ -426,11 +426,11 @@ private struct CallRecordRow: View {
                     .foregroundStyle(isSelected ? Color.blue : Color.secondary)
             }
 
-            // 与联系人名片 100% 同步：通讯录联系人展示统一头像/首字，陌生来电展示原生 person.crop.circle.fill
+            // 与联系人名片 100% 同步：通讯录联系人展示统一头像/首字，陌生来电展示原生 person.crop.circle.fill（iPhone 18 Pro 实测 44pt）
             if let matchedContact {
-                ContactAvatarView(contact: matchedContact, size: 43)
+                ContactAvatarView(contact: matchedContact, size: 44)
             } else {
-                ContactAvatarView(initials: "", size: 43, isUnknownCaller: true)
+                ContactAvatarView(initials: "", size: 44, isUnknownCaller: true)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -479,7 +479,7 @@ private struct CallRecordRow: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, isSelecting ? 16 : 10)
-        .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
         .contentShape(Rectangle())
     }
 

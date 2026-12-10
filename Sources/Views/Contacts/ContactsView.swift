@@ -51,21 +51,29 @@ struct ContactsView: View {
                             let isLast = index == items.count - 1
                             let isRowSelected = navPath.last?.id == contact.id
                             NavigationLink(value: contact) {
-                                HStack(spacing: 14) {
-                                    ContactAvatarView(contact: contact, size: 40)
-                                    Text(contact.name)
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                        // 规则 2：同字母下联系人之间的分隔线从文字左缘开始，让出左侧头像
-                                        .alignmentGuide(.listRowSeparatorLeading) { dimensions in
-                                            dimensions[.leading]
-                                        }
-                                    Spacer()
+                                VStack(spacing: 0) {
+                                    // 规则 1（静态）：仅每个首字母分组的第一行顶部渲染通栏横线，滑动时随首行滚走，彻底消除悬浮 header 横线闪烁
+                                    if index == 0 {
+                                        Divider()
+                                    }
+
+                                    HStack(spacing: 14) {
+                                        ContactAvatarView(contact: contact, size: 40)
+                                        Text(contact.name)
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                            // 规则 2：同字母下联系人之间的分隔线从文字左缘开始，让出左侧头像
+                                            .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+                                                dimensions[.leading]
+                                            }
+                                        Spacer()
+                                    }
+                                    .padding(.vertical, 9)
                                 }
-                                .padding(.vertical, 3)
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                             .listRowBackground(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
                             .animation(.easeOut(duration: 0.28), value: isRowSelected)
                             // 规则 3：每组最后一个联系人到下一个首字母之间无横线
@@ -135,15 +143,13 @@ struct ContactsView: View {
                             }
                         }
                     } header: {
-                        // 规则 1：仅每个首字母分类下方呈现左右贯穿的分隔线
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(letter)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .textCase(nil)
-                            Divider()
-                        }
-                        .padding(.top, 4)
+                        // 悬浮首字母仅保留文字本身，无横线（杜绝快速滑动时的横线闪烁）
+                        Text(letter)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .textCase(nil)
+                            .padding(.top, 4)
+                            .padding(.bottom, 2)
                     }
                     .sectionIndexLabel(Text(letter))
                 }

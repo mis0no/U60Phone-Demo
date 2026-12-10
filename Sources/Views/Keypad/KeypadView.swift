@@ -14,10 +14,10 @@ struct KeypadView: View {
     @State private var dialState = KeypadDialState()
 
     var body: some View {
-        // 严格按实测 iOS 27 原生拨号键盘截图（393×856pt 基准）精确定位：
-        // Row 1 顶缘 227.4pt (26.6%)，按键直径 76pt，列距 24pt，行距 17pt，绿键底缘 682.3pt
+        // 严格按实测 iPhone 18 Pro（402×874pt）原生拨号键盘截图精确定位：
+        // Row 1 顶缘 232.6pt，按键直径 78pt，列距 25pt，行距 17.5pt，绿键底缘距底栏 94pt
         GeometryReader { geo in
-            let bottomLift = min(86, max(18, geo.size.height * 0.12))
+            let bottomLift = min(94, max(20, geo.size.height * 0.125))
 
             VStack(spacing: 0) {
                 GatewayStatusPillButton(
@@ -35,7 +35,7 @@ struct KeypadView: View {
                     .frame(height: 70)
                     .padding(.bottom, 10)
 
-                VStack(spacing: 17) {
+                VStack(spacing: 17.5) {
                     KeypadDigitGrid(
                         onDigit: { digit in
                             // 已按要求取消拨号键盘马达震动，仅保留原生 DTMF 键音与零延迟入屏
@@ -50,9 +50,9 @@ struct KeypadView: View {
                         }
                     )
 
-                    HStack(spacing: 24) {
+                    HStack(spacing: 25) {
                         Color.clear
-                            .frame(width: 76, height: 76)
+                            .frame(width: 78, height: 78)
 
                         KeypadCallGlassButton {
                             triggerCall()
@@ -161,9 +161,9 @@ private struct KeypadDigitGrid: View {
     ]
 
     var body: some View {
-        VStack(spacing: 17) {
+        VStack(spacing: 17.5) {
             ForEach(keys.indices, id: \.self) { rowIndex in
-                HStack(spacing: 24) {
+                HStack(spacing: 25) {
                     ForEach(keys[rowIndex], id: \.digit) { item in
                         KeypadGlassDigitButton(
                             digit: item.digit,
@@ -178,21 +178,31 @@ private struct KeypadDigitGrid: View {
     }
 }
 
+/// 液态玻璃按住拖动橡皮筋阻尼映射：越远阻力越大，柔和限制在 ±limit 之内
+private func liquidGlassRubberBand(_ value: CGFloat, limit: CGFloat) -> CGFloat {
+    let magnitude = abs(value)
+    guard magnitude > 0.001 else { return 0 }
+    let damped = limit * (1.0 - exp(-magnitude / 55.0))
+    return value >= 0 ? damped : -damped
+}
+
 /// 1:1 复刻 iOS 原生电话拨号盘（TelephonyUI TPNumberPadButton）触控物理机制：
-/// - 直连 UIKit UIView.touchesBegan 0ms 跟手触发，无马达震动，保留真实 iOS 27 .glassEffect(.regular, in: .circle)；
+/// - 直连 UIKit UIView.touchesBegan / touchesMoved 0ms 跟手触发，无马达震动，保留真实 iOS 27 .glassEffect(.regular, in: .circle)；
+/// - 支持按住拖动时随手指方向产生液态玻璃微小偏移与椭圆拉伸形变，松手后平滑回弹；
 /// - 调顺滑的液态玻璃膨胀-回弹曲线（0.13s/0.78 顺滑膨胀 + 85ms 峰值保持 + 0.36s/0.62 丝滑回弹），
 ///   同时复用于「拨号键盘页」与「通话中拨号键盘页」。
 struct KeypadGlassDigitButton: View {
     @Environment(\.colorScheme) private var colorScheme
     let digit: String
     let letters: String
-    var buttonSize: CGFloat = 76
+    var buttonSize: CGFloat = 78
     var forceWhiteForeground: Bool = false
     let onTouchDown: () -> Void
     let onLongPressZero: (() -> Void)?
 
     @State private var isTouching = false
     @State private var isSwollen = false
+    @State private var dragDelta: CGSize = .zero
     @State private var touchDownAt: Date = .distantPast
     @State private var releaseTask: Task<Void, Never>?
     @State private var longPressTask: Task<Void, Never>?
@@ -201,55 +211,88 @@ struct KeypadGlassDigitButton: View {
         forceWhiteForeground || colorScheme == .dark
     }
 
+    private var dragOffset: CGSize {
+        guard isSwollen else { return .zero }
+        return CGSize(
+            width: liquidGlassRubberBand(dragDelta.width, limit: 6.5),
+            height: liquidGlassRubberBand(dragDelta.height, limit: 6.5)
+        )
+    }
+
+    private var dragScaleX: CGFloat {
+        guard isSwollen else { return 1.0 }
+        let ax = min(1.0, abs(dragDelta.width) / 90.0)
+        let ay = min(1.0, abs(dragDelta.height) / 90.0)
+        return 1.10 + ax * 0.055 - ay * 0.032
+    }
+
+    private var dragScaleY: CGFloat {
+        guard isSwollen else { return 1.0 }
+        let ax = min(1.0, abs(dragDelta.width) / 90.0)
+        let ay = min(1.0, abs(dragDelta.height) / 90.0)
+        return 1.10 + ay * 0.055 - ax * 0.032
+    }
+
     var body: some View {
         ZStack {
-            // 真实 iOS 27 Liquid Glass 光学材质圆盘
-            Circle()
-                .fill(.clear)
-                .glassEffect(.regular, in: .circle)
+            ZStack {
+                // 真实 iOS 27 Liquid Glass 光学材质圆盘
+                Circle()
+                    .fill(.clear)
+                    .glassEffect(.regular, in: .circle)
 
-            // 按下瞬间的液态玻璃内部高光漫射
-            Circle()
-                .fill(
-                    isDarkAppearance
-                        ? Color.white.opacity(isSwollen ? 0.24 : 0.0)
-                        : Color.black.opacity(isSwollen ? 0.09 : 0.0)
-                )
+                // 按下瞬间的液态玻璃内部高光漫射
+                Circle()
+                    .fill(
+                        isDarkAppearance
+                            ? Color.white.opacity(isSwollen ? 0.24 : 0.0)
+                            : Color.black.opacity(isSwollen ? 0.09 : 0.0)
+                    )
 
-            // 高光边缘镜面微亮
-            Circle()
-                .stroke(
-                    Color.white.opacity(isSwollen ? (isDarkAppearance ? 0.42 : 0.78) : 0.0),
-                    lineWidth: 1.2
-                )
+                // 高光边缘镜面微亮
+                Circle()
+                    .stroke(
+                        Color.white.opacity(isSwollen ? (isDarkAppearance ? 0.42 : 0.78) : 0.0),
+                        lineWidth: 1.2
+                    )
 
-            VStack(spacing: 0) {
-                if digit == "*" {
-                    SixSpokeAsteriskShape()
-                        .stroke(forceWhiteForeground ? Color.white : Color.primary, style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
-                        .frame(width: buttonSize >= 76 ? 18 : 17, height: buttonSize >= 76 ? 18 : 17)
-                } else {
-                    Text(digit)
-                        .font(.system(size: digit == "#" ? (buttonSize >= 76 ? 31 : 28) : (buttonSize >= 76 ? 34 : 30), weight: .regular))
-                        .foregroundStyle(forceWhiteForeground ? Color.white : Color.primary)
-                }
+                VStack(spacing: 0) {
+                    if digit == "*" {
+                        SixSpokeAsteriskShape()
+                            .stroke(forceWhiteForeground ? Color.white : Color.primary, style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
+                            .frame(width: buttonSize >= 76 ? 18 : 17, height: buttonSize >= 76 ? 18 : 17)
+                    } else {
+                        Text(digit)
+                            .font(.system(size: digit == "#" ? (buttonSize >= 76 ? 31 : 28) : (buttonSize >= 76 ? 34 : 30), weight: .regular))
+                            .foregroundStyle(forceWhiteForeground ? Color.white : Color.primary)
+                    }
 
-                if !letters.isEmpty {
-                    Text(letters)
-                        .font(.system(size: buttonSize >= 76 ? 10 : 9, weight: .bold))
-                        .tracking(buttonSize >= 76 ? 1.6 : 1.4)
-                        .foregroundStyle(forceWhiteForeground ? Color.white.opacity(0.76) : Color.secondary)
+                    if !letters.isEmpty {
+                        Text(letters)
+                            .font(.system(size: buttonSize >= 76 ? 10 : 9, weight: .bold))
+                            .tracking(buttonSize >= 76 ? 1.6 : 1.4)
+                            .foregroundStyle(forceWhiteForeground ? Color.white.opacity(0.76) : Color.secondary)
+                    }
                 }
             }
-        }
-        .frame(width: buttonSize, height: buttonSize)
-        .scaleEffect(isSwollen ? 1.10 : 1.0)
-        .overlay {
-            // 直连 UIKit UIView.touchesBegan（120Hz 首帧 0ms 跟手触发）
+            .frame(width: buttonSize, height: buttonSize)
+            .scaleEffect(x: dragScaleX, y: dragScaleY)
+            .offset(dragOffset)
+
+            // 触摸传感器保持在未变形坐标系内，避免拖拽形变引发坐标抖动
             ZeroLatencyTouchSensor(
                 onTouchDown: { triggerTouchDown() },
+                onTouchMoved: { delta in
+                    if hypot(delta.width, delta.height) > 16 {
+                        longPressTask?.cancel()
+                    }
+                    withAnimation(.interactiveSpring(response: 0.12, dampingFraction: 0.86)) {
+                        dragDelta = delta
+                    }
+                },
                 onTouchUp: { _ in triggerTouchUp() }
             )
+            .frame(width: buttonSize, height: buttonSize)
         }
         .accessibilityElement()
         .accessibilityLabel(letters.isEmpty ? digit : "\(digit) \(letters)")
@@ -262,6 +305,7 @@ struct KeypadGlassDigitButton: View {
         releaseTask?.cancel()
         longPressTask?.cancel()
         touchDownAt = Date()
+        dragDelta = .zero
 
         // 0ms 首帧起跳 + 顺滑饱满的液态玻璃膨胀曲线
         withAnimation(.spring(response: 0.13, dampingFraction: 0.78)) {
@@ -283,7 +327,7 @@ struct KeypadGlassDigitButton: View {
         longPressTask?.cancel()
         releaseTask?.cancel()
 
-        // 85ms 柔顺峰值保持 + 0.36s/0.62 丝滑液态玻璃回弹（不再急促）
+        // 85ms 柔顺峰值保持 + 0.36s/0.62 丝滑液态玻璃回弹（形变位移一并平滑归零）
         let elapsedMs = Date().timeIntervalSince(touchDownAt) * 1000
         let remainingMs = max(0, 85 - elapsedMs)
 
@@ -294,44 +338,76 @@ struct KeypadGlassDigitButton: View {
             guard !Task.isCancelled, !isTouching else { return }
             withAnimation(.spring(response: 0.36, dampingFraction: 0.62)) {
                 isSwollen = false
+                dragDelta = .zero
             }
         }
     }
 }
 
-/// 绿色拨号键同样采用直连 UIKit touchesBegan 0ms 跟手触发 + 丝滑液态玻璃回弹
+/// 绿色拨号键同样采用直连 UIKit touchesBegan/touchesMoved 0ms 跟手触发 + 方向拖拽微形变 + 丝滑液态玻璃回弹
 private struct KeypadCallGlassButton: View {
     let onCall: () -> Void
 
     @State private var isTouching = false
     @State private var isSwollen = false
+    @State private var dragDelta: CGSize = .zero
     @State private var touchDownAt: Date = .distantPast
     @State private var releaseTask: Task<Void, Never>?
 
+    private var dragOffset: CGSize {
+        guard isSwollen else { return .zero }
+        return CGSize(
+            width: liquidGlassRubberBand(dragDelta.width, limit: 6.5),
+            height: liquidGlassRubberBand(dragDelta.height, limit: 6.5)
+        )
+    }
+
+    private var dragScaleX: CGFloat {
+        guard isSwollen else { return 1.0 }
+        let ax = min(1.0, abs(dragDelta.width) / 90.0)
+        let ay = min(1.0, abs(dragDelta.height) / 90.0)
+        return 1.10 + ax * 0.055 - ay * 0.032
+    }
+
+    private var dragScaleY: CGFloat {
+        guard isSwollen else { return 1.0 }
+        let ax = min(1.0, abs(dragDelta.width) / 90.0)
+        let ay = min(1.0, abs(dragDelta.height) / 90.0)
+        return 1.10 + ay * 0.055 - ax * 0.032
+    }
+
     var body: some View {
         ZStack {
-            Circle()
-                .fill(.clear)
-                .glassEffect(.regular.tint(.green), in: .circle)
+            ZStack {
+                Circle()
+                    .fill(.clear)
+                    .glassEffect(.regular.tint(.green), in: .circle)
 
-            Circle()
-                .fill(Color.white.opacity(isSwollen ? 0.18 : 0.0))
+                Circle()
+                    .fill(Color.white.opacity(isSwollen ? 0.18 : 0.0))
 
-            Image(systemName: "phone.fill")
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(.white)
-        }
-        .frame(width: 76, height: 76)
-        .scaleEffect(isSwollen ? 1.10 : 1.0)
-        .overlay {
+                Image(systemName: "phone.fill")
+                    .font(.system(size: 31, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 78, height: 78)
+            .scaleEffect(x: dragScaleX, y: dragScaleY)
+            .offset(dragOffset)
+
             ZeroLatencyTouchSensor(
                 onTouchDown: {
                     guard !isTouching else { return }
                     isTouching = true
                     releaseTask?.cancel()
                     touchDownAt = Date()
+                    dragDelta = .zero
                     withAnimation(.spring(response: 0.13, dampingFraction: 0.78)) {
                         isSwollen = true
+                    }
+                },
+                onTouchMoved: { delta in
+                    withAnimation(.interactiveSpring(response: 0.12, dampingFraction: 0.86)) {
+                        dragDelta = delta
                     }
                 },
                 onTouchUp: { inside in
@@ -349,10 +425,12 @@ private struct KeypadCallGlassButton: View {
                         guard !Task.isCancelled, !isTouching else { return }
                         withAnimation(.spring(response: 0.36, dampingFraction: 0.62)) {
                             isSwollen = false
+                            dragDelta = .zero
                         }
                     }
                 }
             )
+            .frame(width: 78, height: 78)
         }
         .accessibilityElement()
         .accessibilityLabel("呼叫")
@@ -360,10 +438,11 @@ private struct KeypadCallGlassButton: View {
     }
 }
 
-/// 零延迟 UIKit 原生触摸传感器：直接重写 touchesBegan/touchesEnded，
-/// 彻底绕过 SwiftUI DragGesture 的多帧手势识别等待，120Hz 首帧瞬间响应！
+/// 零延迟 UIKit 原生触摸传感器：直接重写 touchesBegan/touchesMoved/touchesEnded，
+/// 彻底绕过 SwiftUI DragGesture 的多帧手势识别等待，120Hz 首帧瞬间响应并实时回传拖拽向量！
 private struct ZeroLatencyTouchSensor: UIViewRepresentable {
     let onTouchDown: () -> Void
+    var onTouchMoved: ((CGSize) -> Void)? = nil
     let onTouchUp: (Bool) -> Void
 
     func makeUIView(context: Context) -> TouchSensorUIView {
@@ -371,29 +450,41 @@ private struct ZeroLatencyTouchSensor: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isMultipleTouchEnabled = true
         view.onTouchDown = onTouchDown
+        view.onTouchMoved = onTouchMoved
         view.onTouchUp = onTouchUp
         return view
     }
 
     func updateUIView(_ uiView: TouchSensorUIView, context: Context) {
         uiView.onTouchDown = onTouchDown
+        uiView.onTouchMoved = onTouchMoved
         uiView.onTouchUp = onTouchUp
     }
 
     final class TouchSensorUIView: UIView {
         var onTouchDown: (() -> Void)?
+        var onTouchMoved: ((CGSize) -> Void)?
         var onTouchUp: ((Bool) -> Void)?
+        private var touchOrigin: CGPoint?
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            touchOrigin = touches.first?.location(in: self)
             onTouchDown?()
         }
 
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let origin = touchOrigin, let current = touches.first?.location(in: self) else { return }
+            onTouchMoved?(CGSize(width: current.x - origin.x, height: current.y - origin.y))
+        }
+
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            touchOrigin = nil
             let inside = touches.first.map { bounds.insetBy(dx: -12, dy: -12).contains($0.location(in: self)) } ?? true
             onTouchUp?(inside)
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            touchOrigin = nil
             onTouchUp?(false)
         }
     }
@@ -411,7 +502,7 @@ private struct KeypadBackspaceSlot: View {
                     Image(systemName: "delete.left.fill")
                         .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .frame(width: 76, height: 76)
+                        .frame(width: 78, height: 78)
                 }
                 .buttonStyle(.plain)
                 .simultaneousGesture(
@@ -421,7 +512,7 @@ private struct KeypadBackspaceSlot: View {
                 )
             } else {
                 Color.clear
-                    .frame(width: 76, height: 76)
+                    .frame(width: 78, height: 78)
             }
         }
     }
