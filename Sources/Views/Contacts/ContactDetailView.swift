@@ -134,8 +134,8 @@ struct ContactDetailView: View {
                 .frame(width: 225, height: 225)
                 .clipShape(RoundedRectangle(cornerRadius: 50, style: .continuous))
         } else {
-            // 纯原生高透光 .glassEffect(.clear, in: .circle) 225pt 圆形液态玻璃，零人工描边与假填充
-            ZStack {
+            // 方案 B：100% 零雾度晶莹透明镜片 225pt 大头像，圆心 0% 磨砂透出背后海报原色
+            CrystalLensAvatarCircle(size: 225) {
                 Text(contact.resolvedMonogram)
                     .font(.system(size: 92, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.95))
@@ -143,8 +143,6 @@ struct ContactDetailView: View {
                     .lineLimit(1)
                     .padding(.horizontal, 20)
             }
-            .frame(width: 225, height: 225)
-            .glassEffect(.clear, in: .circle)
         }
     }
 

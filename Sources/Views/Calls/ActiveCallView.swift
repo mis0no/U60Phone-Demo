@@ -237,7 +237,7 @@ struct ActiveCallView: View {
     }
 
     /// 严格复刻系统通话页按钮：未激活 = 原生 .glassEffect(.clear.interactive()) + 白图标；
-    /// 激活 = 纯白亮面圆盘 + 语义色图标 + 原生 .interactive() 液态玻璃弹性
+    /// 激活 = 纯白亮面圆盘（强制 .light 玻璃环境杜绝夜间模式发灰）+ 独立锐利语义色图标 + 原生 .interactive() 液态玻璃弹性
     private func callControlTile(
         title: String,
         symbol: String,
@@ -251,16 +251,21 @@ struct ActiveCallView: View {
                     if isSelected {
                         Circle()
                             .fill(Color.white)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .environment(\.colorScheme, .light)
+                    } else {
+                        Circle()
+                            .fill(.clear)
+                            .glassEffect(.clear.interactive(), in: .circle)
                     }
+
                     Image(systemName: symbol)
                         .font(.system(size: 27, weight: .medium))
                         .foregroundStyle(isSelected ? activeIconColor : Color.white)
+                        .environment(\.colorScheme, .light)
+                        .allowsHitTesting(false)
                 }
                 .frame(width: 74, height: 74)
-                .glassEffect(
-                    isSelected ? .regular.interactive() : .clear.interactive(),
-                    in: .circle
-                )
 
                 Text(title)
                     .font(.caption.monospacedDigit())
@@ -487,15 +492,13 @@ private struct InCallCallerCardSheet: View {
                 .frame(width: 210, height: 210)
                 .clipShape(RoundedRectangle(cornerRadius: 48, style: .continuous))
         } else if let contact = currentContact {
-            ZStack {
+            CrystalLensAvatarCircle(size: 210) {
                 Text(contact.resolvedMonogram)
                     .font(.system(size: 86, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.95))
             }
-            .frame(width: 210, height: 210)
-            .glassEffect(.clear, in: .circle)
         } else {
-            ZStack {
+            CrystalLensAvatarCircle(size: 210) {
                 Image(systemName: "person.crop.circle.fill")
                     .resizable()
                     .scaledToFit()
@@ -503,8 +506,6 @@ private struct InCallCallerCardSheet: View {
                     .foregroundStyle(.white, .clear)
                     .frame(width: 200, height: 200)
             }
-            .frame(width: 210, height: 210)
-            .glassEffect(.clear, in: .circle)
         }
     }
 

@@ -69,11 +69,11 @@ struct ContactsView: View {
                                             }
                                         Spacer()
                                     }
-                                    .padding(.vertical, 9)
+                                    .padding(.vertical, 14)
                                 }
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                             .listRowBackground(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
                             .animation(.easeOut(duration: 0.28), value: isRowSelected)
                             // 规则 3：每组最后一个联系人到下一个首字母之间无横线

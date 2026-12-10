@@ -129,7 +129,7 @@ struct CallDetailView: View {
                 .frame(width: 225, height: 225)
                 .clipShape(RoundedRectangle(cornerRadius: 50, style: .continuous))
         } else if let matchedContact {
-            ZStack {
+            CrystalLensAvatarCircle(size: 225) {
                 Text(matchedContact.resolvedMonogram)
                     .font(.system(size: 92, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.95))
@@ -137,11 +137,9 @@ struct CallDetailView: View {
                     .lineLimit(1)
                     .padding(.horizontal, 20)
             }
-            .frame(width: 225, height: 225)
-            .glassEffect(.clear, in: .circle)
         } else {
-            // 陌生来电：纯净无人工着色的 .glassEffect(.clear, in: .circle) 225pt 透明液态玻璃 + 白色人物剪影
-            ZStack {
+            // 陌生来电：100% 零雾度晶莹透明镜片 225pt 大头像 + 白色人物剪影
+            CrystalLensAvatarCircle(size: 225) {
                 Image(systemName: "person.crop.circle.fill")
                     .resizable()
                     .scaledToFit()
@@ -149,8 +147,6 @@ struct CallDetailView: View {
                     .foregroundStyle(.white, .clear)
                     .frame(width: 214, height: 214)
             }
-            .frame(width: 225, height: 225)
-            .glassEffect(.clear, in: .circle)
         }
     }
 
