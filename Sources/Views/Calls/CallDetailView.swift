@@ -120,7 +120,7 @@ struct CallDetailView: View {
 
     @ViewBuilder
     private var callDetailHeroAvatar: some View {
-        if let matchedContact, let data = matchedContact.avatarImageData, let uiImage = UIImage(data: data) {
+        if let matchedContact, let data = matchedContact.avatarImageData, let uiImage = PosterPaletteExtractor.cachedImage(for: data) {
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()

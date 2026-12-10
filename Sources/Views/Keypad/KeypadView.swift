@@ -118,7 +118,7 @@ private struct KeypadNumberHeader: View {
                         region: contact.region
                     )
                 } label: {
-                    Text("\(contact.name) · \(contact.region)")
+                    Text(contact.name)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.blue)
                 }

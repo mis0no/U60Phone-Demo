@@ -12,7 +12,7 @@ final class CallKitManager: NSObject {
 
     private let provider: CXProvider
     private let callController = CXCallController()
-    private let audioQueue = DispatchQueue(label: "com.calla.audio.session", qos: .userInitiated)
+    private let audioQueue = DispatchQueue(label: "com.echo.audio.session", qos: .userInitiated)
     private var trackedCallUUIDs: Set<UUID> = []
 
     var onAnswerFromSystem: ((UUID) -> Void)?

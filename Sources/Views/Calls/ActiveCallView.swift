@@ -484,7 +484,7 @@ private struct InCallCallerCardSheet: View {
 
     @ViewBuilder
     private var sheetHeroAvatar: some View {
-        if let contact = currentContact, let data = contact.avatarImageData, let uiImage = UIImage(data: data) {
+        if let contact = currentContact, let data = contact.avatarImageData, let uiImage = PosterPaletteExtractor.cachedImage(for: data) {
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()

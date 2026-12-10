@@ -125,7 +125,7 @@ struct ContactDetailView: View {
 
     @ViewBuilder
     private func heroAvatar(for contact: PhoneContact) -> some View {
-        if let data = contact.avatarImageData, let uiImage = UIImage(data: data) {
+        if let data = contact.avatarImageData, let uiImage = PosterPaletteExtractor.cachedImage(for: data) {
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()

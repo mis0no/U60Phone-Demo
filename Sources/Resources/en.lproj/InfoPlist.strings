@@ -1,5 +1,5 @@
-"CFBundleDisplayName" = "Calla";
-"CFBundleName" = "Calla";
+"CFBundleDisplayName" = "Echo";
+"CFBundleName" = "Echo";
 "NSContactsUsageDescription" = "Access system Contacts to display names, avatars, and save new contacts.";
 "NSMicrophoneUsageDescription" = "Use the microphone for remote carrier voice calls and local call recording.";
 "NSSpeechRecognitionUsageDescription" = "Transcribe live calls and recordings on-device.";

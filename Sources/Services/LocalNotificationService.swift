@@ -27,7 +27,7 @@ final class LocalNotificationService: NSObject, UNUserNotificationCenterDelegate
         content.sound = .default
 
         let request = UNNotificationRequest(
-            identifier: "calla.sms.\(UUID().uuidString)",
+            identifier: "echo.sms.\(UUID().uuidString)",
             content: content,
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 0.4, repeats: false)
         )

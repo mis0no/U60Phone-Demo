@@ -42,6 +42,8 @@ struct PhoneContact: Identifiable, Hashable {
     var isFavorite: Bool
     var groupName: String
     var notes: String
+    let sortKey: String
+    let resolvedMonogram: String
 
     init(
         id: UUID = UUID(),
@@ -81,20 +83,32 @@ struct PhoneContact: Identifiable, Hashable {
         self.isFavorite = isFavorite
         self.groupName = groupName
         self.notes = notes
+        self.sortKey = Self.computeSortKey(for: name)
+        self.resolvedMonogram = Self.computeMonogram(
+            name: name,
+            givenName: givenName,
+            familyName: familyName,
+            avatarInitials: avatarInitials
+        )
     }
 
     var allPhoneNumbers: [LabeledPhoneNumber] {
         phoneNumbers.isEmpty ? [LabeledPhoneNumber(label: "手机", number: phoneNumber)] : phoneNumbers
     }
 
-    /// 严格遵循 iOS 原生通讯录首字规则：
+    /// 严格遵循 iOS 原生通讯录首字规则（初始化时一次性预计算，杜绝列表滚动与返回重绘开销）：
     /// - 中文：取系统通讯录 Last Name（姓氏）栏单字
     /// - 英文：取 First Name 与 Last Name 的首字母大写（如 Sitong Dong -> SD, Jianhua Guo -> JG）
-    var resolvedMonogram: String {
+    private static func computeMonogram(
+        name: String,
+        givenName: String?,
+        familyName: String?,
+        avatarInitials: String
+    ) -> String {
         let fam = (familyName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let giv = (givenName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if let firstFam = fam.first, Self.isCJK(firstFam) {
+        if let firstFam = fam.first, isCJK(firstFam) {
             return String(firstFam)
         }
         if let firstGiv = giv.first, let firstFam = fam.first {
@@ -102,7 +116,7 @@ struct PhoneContact: Identifiable, Hashable {
         }
 
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let first = clean.first, Self.isCJK(first) {
+        if let first = clean.first, isCJK(first) {
             return String(first)
         }
         let words = clean.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -121,7 +135,7 @@ struct PhoneContact: Identifiable, Hashable {
         }
     }
 
-    var sortKey: String {
+    private static func computeSortKey(for name: String) -> String {
         let first = name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0) } ?? "#"
         let mutable = NSMutableString(string: first)
         CFStringTransform(mutable, nil, kCFStringTransformToLatin, false)

@@ -92,7 +92,7 @@ struct ContactAvatarView: View {
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, adaptiveAvatarGradient)
                     .frame(width: size, height: size)
-            } else if let imageData, let uiImage = UIImage(data: imageData) {
+            } else if let imageData, let uiImage = PosterPaletteExtractor.cachedImage(for: imageData) {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()

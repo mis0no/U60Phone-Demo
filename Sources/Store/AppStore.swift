@@ -24,6 +24,7 @@ final class AppStore {
     var myCardContactID: UUID?
     var showingDeviceSheet: Bool = false
     var hasLoadedSystemContacts: Bool = false
+    var contactsRevision: Int = 0
     var pendingConversationIDToOpen: UUID?
     var composeMessageRequest: ComposeMessageRequest?
     var toastMessage: String?
@@ -60,6 +61,7 @@ final class AppStore {
         if !systemContacts.isEmpty {
             contacts = systemContacts
             hasLoadedSystemContacts = true
+            contactsRevision += 1
             if showFeedback {
                 showToast("已同步 \(systemContacts.count) 位系统通讯录联系人", symbol: "person.crop.circle.badge.checkmark")
             }
@@ -406,6 +408,7 @@ final class AppStore {
     func addContact(_ contact: PhoneContact) {
         withAnimation {
             contacts.append(contact)
+            contactsRevision += 1
         }
         showToast("已将「\(contact.name)」保存到系统通讯录", symbol: "person.crop.circle.badge.checkmark")
     }
@@ -416,6 +419,7 @@ final class AppStore {
         let alreadyExists = contacts[idx].allPhoneNumbers.contains { Self.normalizeDigits($0.number) == normalized }
         if !alreadyExists {
             contacts[idx].phoneNumbers.append(LabeledPhoneNumber(label: label, number: number))
+            contactsRevision += 1
         }
         Haptics.success()
         showToast("已将号码添加到「\(contacts[idx].name)」", symbol: "person.crop.circle.badge.plus")
@@ -425,6 +429,7 @@ final class AppStore {
         let name = contacts.first(where: { $0.id == id })?.name ?? "联系人"
         withAnimation {
             contacts.removeAll { $0.id == id }
+            contactsRevision += 1
         }
         Haptics.medium()
         showToast("已删除联系人「\(name)」", symbol: "trash")

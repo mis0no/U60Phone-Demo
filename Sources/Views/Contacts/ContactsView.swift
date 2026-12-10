@@ -10,8 +10,9 @@ struct ContactsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
 
-    @State private var navPath: [PhoneContact] = []
+    @State private var navPath: [UUID] = []
     @State private var selectedGroup: String = "所有联系人"
+    @State private var cachedGroupedContacts: [(String, [PhoneContact])] = []
     @State private var showingNewContactSheet: Bool = false
     @State private var sharePayload: SharePayload?
 
@@ -23,16 +24,15 @@ struct ContactsView: View {
         return groups
     }
 
-    private var filteredContacts: [PhoneContact] {
+    private func rebuildGroupedContacts() {
+        let filtered: [PhoneContact]
         if selectedGroup == "所有联系人" || selectedGroup == "iCloud" {
-            return store.contacts
+            filtered = store.contacts
+        } else {
+            filtered = store.contacts.filter { $0.groupName == selectedGroup }
         }
-        return store.contacts.filter { $0.groupName == selectedGroup }
-    }
-
-    private var groupedContacts: [(String, [PhoneContact])] {
-        let grouped = Dictionary(grouping: filteredContacts, by: \.sortKey)
-        return grouped
+        let grouped = Dictionary(grouping: filtered, by: \.sortKey)
+        cachedGroupedContacts = grouped
             .map { key, items in (key, items.sorted { $0.name < $1.name }) }
             .sorted { lhs, rhs in
                 if lhs.0 == "#" { return false }
@@ -44,13 +44,13 @@ struct ContactsView: View {
     var body: some View {
         NavigationStack(path: $navPath) {
             List {
-                // 使用原生 NavigationLink(value:) + 绑定 navPath 行高亮，点击瞬间亮起并持续至完整进入联系人名片页，返回后平滑渐隐
-                ForEach(groupedContacts, id: \.0) { letter, items in
+                // 使用轻量化 UUID 导航栈 + 缓存分组结果，左边缘右滑返回时零重排、零图片重解码，保持 120fps 丝滑
+                ForEach(cachedGroupedContacts, id: \.0) { letter, items in
                     Section {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, contact in
                             let isLast = index == items.count - 1
-                            let isRowSelected = navPath.last?.id == contact.id
-                            NavigationLink(value: contact) {
+                            let isRowSelected = navPath.last == contact.id
+                            NavigationLink(value: contact.id) {
                                 VStack(spacing: 0) {
                                     // 规则 1（静态）：仅每个首字母分组的第一行顶部渲染通栏横线，滑动时随首行滚走，彻底消除悬浮 header 横线闪烁
                                     if index == 0 {
@@ -190,8 +190,19 @@ struct ContactsView: View {
                     }
                 }
             }
-            .navigationDestination(for: PhoneContact.self) { contact in
-                ContactDetailView(contact: contact)
+            .navigationDestination(for: UUID.self) { contactID in
+                ContactDetailView(contactID: contactID)
+            }
+            .onAppear {
+                if cachedGroupedContacts.isEmpty {
+                    rebuildGroupedContacts()
+                }
+            }
+            .onChange(of: store.contactsRevision) { _, _ in
+                rebuildGroupedContacts()
+            }
+            .onChange(of: selectedGroup) { _, _ in
+                rebuildGroupedContacts()
             }
             .sheet(isPresented: $showingNewContactSheet) {
                 SystemNewContactSheet { created in
