@@ -106,16 +106,29 @@ struct ContactDetailView: View {
                     }
                 }
                 .sheet(isPresented: $showingEditSheet) {
-                    SystemNewContactSheet(
-                        prefillName: contact.name,
-                        prefillPhone: contact.phoneNumber
-                    ) { updated in
-                        showingEditSheet = false
-                        if let updated {
-                            store.addContact(updated)
+                    if let sysID = contact.systemIdentifier {
+                        SystemEditContactSheet(systemIdentifier: sysID) {
+                            showingEditSheet = false
+                            Task {
+                                await store.syncSystemContacts()
+                            }
                         }
+                        .ignoresSafeArea()
+                    } else {
+                        SystemNewContactSheet(
+                            prefillName: contact.name,
+                            prefillPhone: contact.phoneNumber
+                        ) { updated in
+                            showingEditSheet = false
+                            if let updated {
+                                store.addContact(updated)
+                                Task {
+                                    await store.syncSystemContacts()
+                                }
+                            }
+                        }
+                        .ignoresSafeArea()
                     }
-                    .ignoresSafeArea()
                 }
             } else {
                 ContentUnavailableView("联系人不存在", systemImage: "person.crop.circle.badge.xmark")
@@ -215,19 +228,7 @@ struct ContactDetailView: View {
     }
 
     private func toggleFavorite(_ contact: PhoneContact) {
-        Haptics.light()
-        if let idx = store.contacts.firstIndex(where: { $0.id == contact.id }) {
-            store.contacts[idx].isFavorite.toggle()
-            store.showToast(
-                store.contacts[idx].isFavorite ? "已添加到个人收藏" : "已从个人收藏移除",
-                symbol: "star.fill"
-            )
-        } else if !isStoredInContacts {
-            var added = contact
-            added.isFavorite = true
-            store.contacts.append(added)
-            store.showToast("已保存并添加到个人收藏", symbol: "star.fill")
-        }
+        store.toggleFavorite(contact)
     }
 }
 

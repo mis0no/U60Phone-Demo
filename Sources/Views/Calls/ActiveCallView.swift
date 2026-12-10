@@ -144,10 +144,7 @@ struct ActiveCallView: View {
                                     isSelected: session.showLiveCaptions,
                                     activeIconColor: .blue
                                 ) {
-                                    Haptics.light()
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                        store.activeCall?.showLiveCaptions.toggle()
-                                    }
+                                    store.toggleActiveCallLiveCaptions()
                                 }
 
                                 callControlTile(
@@ -210,17 +207,16 @@ struct ActiveCallView: View {
 
     @ViewBuilder
     private var recordingControlTile: some View {
-        if session.isRecording, let connectedAt = session.connectedAt {
-            TimelineView(.periodic(from: connectedAt, by: 1.0)) { ctx in
-                let elapsed = max(0, Int(ctx.date.timeIntervalSince(connectedAt)))
+        if session.isRecording, let recStart = session.recordingStartedAt ?? session.connectedAt {
+            TimelineView(.periodic(from: recStart, by: 1.0)) { ctx in
+                let elapsed = max(0, Int(ctx.date.timeIntervalSince(recStart)))
                 callControlTile(
                     title: NativeTimeFormatter.timerString(seconds: elapsed),
                     symbol: "record.circle",
                     isSelected: true,
                     activeIconColor: .red
                 ) {
-                    Haptics.light()
-                    store.activeCall?.isRecording.toggle()
+                    store.toggleActiveCallRecording()
                 }
             }
         } else {
@@ -230,8 +226,7 @@ struct ActiveCallView: View {
                 isSelected: session.isRecording,
                 activeIconColor: .red
             ) {
-                Haptics.light()
-                store.activeCall?.isRecording.toggle()
+                store.toggleActiveCallRecording()
             }
         }
     }
@@ -282,7 +277,7 @@ struct ActiveCallView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer()
-                Text("Opus 8kHz")
+                Text("SFSpeech")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.65))
             }
@@ -290,9 +285,9 @@ struct ActiveCallView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if session.liveCaptionLines.isEmpty {
-                        Text("正在监听通话语音流…")
+                        Text(session.liveCaptionStatusText ?? "请直接说话，端侧麦克风实时识别中…")
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(.white.opacity(0.76))
                     } else {
                         ForEach(session.liveCaptionLines) { line in
                             VStack(alignment: .leading, spacing: 2) {
@@ -405,8 +400,8 @@ private struct InCallCallerCardSheet: View {
                                 symbol: "star.fill",
                                 iconColor: (currentContact?.isFavorite == true) ? Color(red: 1.0, green: 0.84, blue: 0.04) : .white
                             ) {
-                                if let c = currentContact, let idx = store.contacts.firstIndex(where: { $0.id == c.id }) {
-                                    store.contacts[idx].isFavorite.toggle()
+                                if let c = currentContact {
+                                    store.toggleFavorite(c)
                                 } else {
                                     showingNewContactSheet = true
                                 }
@@ -476,7 +471,17 @@ private struct InCallCallerCardSheet: View {
                 }
             }
             .sheet(isPresented: $showingShareSheet) {
-                NativeShareSheet(items: ["\(currentContact?.name ?? displayName)\n\(phoneNumber)"])
+                let shareItems: [Any] = {
+                    if let url = SystemContactsLoader.shared.exportVCardFile(
+                        systemIdentifier: currentContact?.systemIdentifier,
+                        fallbackName: currentContact?.name ?? displayName,
+                        fallbackPhones: currentContact?.allPhoneNumbers ?? [LabeledPhoneNumber(label: "手机", number: phoneNumber)]
+                    ) {
+                        return [url]
+                    }
+                    return ["\(currentContact?.name ?? displayName)\n\(phoneNumber)"]
+                }()
+                NativeShareSheet(items: shareItems)
                     .presentationDetents([.medium, .large])
             }
         }

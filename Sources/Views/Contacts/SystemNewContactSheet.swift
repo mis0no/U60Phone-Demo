@@ -70,6 +70,7 @@ struct SystemNewContactSheet: UIViewControllerRepresentable {
             let initials = String(displayName.prefix(1))
 
             let created = PhoneContact(
+                systemIdentifier: contact.identifier,
                 name: displayName,
                 givenName: contact.givenName.isEmpty ? nil : contact.givenName,
                 familyName: contact.familyName.isEmpty ? nil : contact.familyName,
@@ -90,7 +91,48 @@ struct SystemNewContactSheet: UIViewControllerRepresentable {
     }
 }
 
-/// 唤起原生系统共享菜单（用于通讯录长按菜单的「共享」）
+/// 直接唤起 iOS 原生「编辑已有联系人」界面（CNContactViewController），修改直接写回系统通讯录
+struct SystemEditContactSheet: UIViewControllerRepresentable {
+    let systemIdentifier: String
+    var onComplete: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onComplete: onComplete)
+    }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let store = CNContactStore()
+        let keys: [CNKeyDescriptor] = [CNContactViewController.descriptorForRequiredKeys()]
+        let controller: CNContactViewController
+        if let existing = try? store.unifiedContact(withIdentifier: systemIdentifier, keysToFetch: keys) {
+            controller = CNContactViewController(for: existing)
+            controller.allowsEditing = true
+            controller.allowsActions = false
+            controller.setEditing(true, animated: false)
+        } else {
+            controller = CNContactViewController(forNewContact: nil)
+        }
+        controller.contactStore = store
+        controller.delegate = context.coordinator
+        return UINavigationController(rootViewController: controller)
+    }
+
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
+
+    final class Coordinator: NSObject, CNContactViewControllerDelegate {
+        let onComplete: () -> Void
+
+        init(onComplete: @escaping () -> Void) {
+            self.onComplete = onComplete
+        }
+
+        func contactViewController(_ viewController: CNContactViewController, didCompleteWith contact: CNContact?) {
+            onComplete()
+        }
+    }
+}
+
+/// 唤起原生系统共享菜单（用于通讯录长按菜单及通话中名片的「共享」，支持真实 .vcf vCard 文件）
 struct NativeShareSheet: UIViewControllerRepresentable {
     let items: [Any]
 

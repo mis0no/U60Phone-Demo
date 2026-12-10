@@ -6,10 +6,43 @@ struct CallDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
     let record: CallRecord
 
-    @State private var isPlayingAudio = false
-    @State private var playbackProgress: Double = 0.0
+    @State private var audioPlayer = CallAudioPlayerController()
+    @State private var isPlayingDemo = false
+    @State private var demoProgress: Double = 0.0
     @State private var playbackRate: Double = 1.0
-    @State private var playbackTask: Task<Void, Never>?
+    @State private var demoPlaybackTask: Task<Void, Never>?
+
+    private var liveRecord: CallRecord {
+        store.callRecords.first(where: { $0.id == record.id }) ?? record
+    }
+
+    private var realRecordingURL: URL? {
+        guard let fileName = liveRecord.recordingFileName else { return nil }
+        let url = CallAudioRecorderService.fileURL(for: fileName)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private var isPlayingAudio: Bool {
+        realRecordingURL != nil ? audioPlayer.isPlaying : isPlayingDemo
+    }
+
+    private var playbackProgress: Double {
+        realRecordingURL != nil ? audioPlayer.progress : demoProgress
+    }
+
+    private var displayedElapsedSeconds: Int {
+        if realRecordingURL != nil {
+            return audioPlayer.currentSeconds
+        }
+        return Int(Double(max(record.durationSeconds, 1)) * demoProgress)
+    }
+
+    private var displayedTotalSeconds: Int {
+        if realRecordingURL != nil && audioPlayer.totalSeconds > 0 {
+            return audioPlayer.totalSeconds
+        }
+        return max(record.durationSeconds, 1)
+    }
 
     private var matchedContact: PhoneContact? {
         store.contact(matching: record.phoneNumber)
@@ -113,8 +146,9 @@ struct CallDetailView: View {
         .toolbarColorScheme(usesDarkStatusBar ? .light : .dark, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
-            playbackTask?.cancel()
-            isPlayingAudio = false
+            demoPlaybackTask?.cancel()
+            isPlayingDemo = false
+            audioPlayer.stop()
         }
     }
 
@@ -185,16 +219,16 @@ struct CallDetailView: View {
                     ProgressView(value: playbackProgress)
                         .tint(.white)
                     HStack {
-                        Text(NativeTimeFormatter.timerString(seconds: Int(Double(max(record.durationSeconds, 1)) * playbackProgress)))
+                        Text(NativeTimeFormatter.timerString(seconds: displayedElapsedSeconds))
                         Spacer()
-                        Text(NativeTimeFormatter.timerString(seconds: max(record.durationSeconds, 1)))
+                        Text(NativeTimeFormatter.timerString(seconds: displayedTotalSeconds))
                     }
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.74))
                 }
             }
 
-            if let summary = record.aiSummary {
+            if let summary = liveRecord.aiSummary {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("端侧 AI 通话摘要", systemImage: "sparkles")
                         .font(.caption.weight(.semibold))
@@ -208,7 +242,7 @@ struct CallDetailView: View {
                 .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
-            if !record.transcript.isEmpty {
+            if !liveRecord.transcript.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("完整语音转写")
@@ -216,7 +250,7 @@ struct CallDetailView: View {
                             .foregroundStyle(.white)
                         Spacer()
                         Button("复制全文") {
-                            let full = record.transcript.map { "[\($0.timestamp)] \($0.speaker): \($0.text)" }.joined(separator: "\n")
+                            let full = liveRecord.transcript.map { "[\($0.timestamp)] \($0.speaker): \($0.text)" }.joined(separator: "\n")
                             UIPasteboard.general.string = full
                             Haptics.success()
                             store.showToast("已复制通话转写文稿", symbol: "doc.on.doc.fill")
@@ -225,7 +259,7 @@ struct CallDetailView: View {
                         .foregroundStyle(.white.opacity(0.9))
                     }
 
-                    ForEach(record.transcript) { line in
+                    ForEach(liveRecord.transcript) { line in
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(line.speaker)
@@ -266,20 +300,27 @@ struct CallDetailView: View {
 
     private func togglePlayback() {
         Haptics.light()
-        if isPlayingAudio {
-            isPlayingAudio = false
-            playbackTask?.cancel()
+        if let url = realRecordingURL {
+            if !audioPlayer.loadAndToggle(url: url) {
+                store.showToast("录音文件回放失败", symbol: "exclamationmark.triangle")
+            }
+            return
+        }
+
+        if isPlayingDemo {
+            isPlayingDemo = false
+            demoPlaybackTask?.cancel()
         } else {
-            if playbackProgress >= 0.99 { playbackProgress = 0 }
-            isPlayingAudio = true
-            playbackTask = Task {
-                while !Task.isCancelled && isPlayingAudio {
+            if demoProgress >= 0.99 { demoProgress = 0 }
+            isPlayingDemo = true
+            demoPlaybackTask = Task {
+                while !Task.isCancelled && isPlayingDemo {
                     try? await Task.sleep(for: .milliseconds(120))
                     guard !Task.isCancelled else { break }
                     let step = (0.12 * playbackRate) / Double(max(record.durationSeconds, 10))
-                    playbackProgress = min(1.0, playbackProgress + step)
-                    if playbackProgress >= 1.0 {
-                        isPlayingAudio = false
+                    demoProgress = min(1.0, demoProgress + step)
+                    if demoProgress >= 1.0 {
+                        isPlayingDemo = false
                         break
                     }
                 }
@@ -296,6 +337,7 @@ struct CallDetailView: View {
         } else {
             playbackRate = 1.0
         }
+        audioPlayer.setRate(playbackRate)
     }
 
     private var directionLabel: String {

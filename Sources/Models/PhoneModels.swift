@@ -25,8 +25,23 @@ struct LabeledPhoneNumber: Identifiable, Hashable {
     }
 }
 
+struct ContactListFilter: Identifiable, Hashable {
+    enum Kind: String, Hashable {
+        case all
+        case container
+        case group
+    }
+
+    let id: String
+    let name: String
+    let kind: Kind
+    let memberKeys: Set<String>
+    let count: Int
+}
+
 struct PhoneContact: Identifiable, Hashable {
     let id: UUID
+    let systemIdentifier: String?
     var name: String
     var givenName: String?
     var familyName: String?
@@ -47,6 +62,7 @@ struct PhoneContact: Identifiable, Hashable {
 
     init(
         id: UUID = UUID(),
+        systemIdentifier: String? = nil,
         name: String,
         givenName: String? = nil,
         familyName: String? = nil,
@@ -64,6 +80,7 @@ struct PhoneContact: Identifiable, Hashable {
         notes: String = ""
     ) {
         self.id = id
+        self.systemIdentifier = systemIdentifier
         self.name = name
         self.givenName = givenName
         self.familyName = familyName
@@ -90,6 +107,10 @@ struct PhoneContact: Identifiable, Hashable {
             familyName: familyName,
             avatarInitials: avatarInitials
         )
+    }
+
+    var filterMembershipKey: String {
+        systemIdentifier ?? id.uuidString
     }
 
     var allPhoneNumbers: [LabeledPhoneNumber] {
@@ -214,6 +235,7 @@ struct CallRecord: Identifiable, Hashable {
     var durationSeconds: Int
     var simLabel: String
     var hasRecording: Bool
+    var recordingFileName: String?
     var hasVoicemail: Bool
     var isSpam: Bool
     var aiSummary: String?
@@ -233,6 +255,7 @@ struct CallRecord: Identifiable, Hashable {
         durationSeconds: Int,
         simLabel: String = "联通 VoLTE",
         hasRecording: Bool = false,
+        recordingFileName: String? = nil,
         hasVoicemail: Bool = false,
         isSpam: Bool = false,
         aiSummary: String? = nil,
@@ -251,6 +274,7 @@ struct CallRecord: Identifiable, Hashable {
         self.durationSeconds = durationSeconds
         self.simLabel = simLabel
         self.hasRecording = hasRecording
+        self.recordingFileName = recordingFileName
         self.hasVoicemail = hasVoicemail
         self.isSpam = isSpam
         self.aiSummary = aiSummary
@@ -371,7 +395,10 @@ struct CallSession: Identifiable, Equatable {
     var isMuted: Bool = false
     var isSpeakerOn: Bool = false
     var isRecording: Bool = false
+    var recordingStartedAt: Date? = nil
+    var recordingFileName: String? = nil
     var showLiveCaptions: Bool = false
+    var liveCaptionStatusText: String? = nil
     var showInCallKeypad: Bool = false
     var dtmfEntered: String = ""
     var liveCaptionLines: [TranscriptLine] = []

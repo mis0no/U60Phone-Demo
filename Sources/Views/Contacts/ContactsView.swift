@@ -3,33 +3,60 @@ import UIKit
 
 private struct SharePayload: Identifiable {
     let id = UUID()
-    let text: String
+    let items: [Any]
 }
 
 struct ContactsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
 
+    private static let allContactsFilterID = "all"
+
     @State private var navPath: [UUID] = []
-    @State private var selectedGroup: String = "所有联系人"
+    @State private var selectedFilterID: String = ContactsView.allContactsFilterID
     @State private var cachedGroupedContacts: [(String, [PhoneContact])] = []
     @State private var showingNewContactSheet: Bool = false
     @State private var sharePayload: SharePayload?
+    @State private var pendingDeleteContact: PhoneContact?
 
-    private var availableGroups: [String] {
-        var groups = ["所有联系人", "iCloud", "家人", "工作", "官方服务号"]
-        for c in store.contacts where !groups.contains(c.groupName) {
-            groups.append(c.groupName)
+    /// 真实系统账户容器列表（iCloud / Gmail / Exchange / 我的 iPhone）
+    private var containerFilters: [ContactListFilter] {
+        store.systemContactFilters.filter { $0.kind == .container }
+    }
+
+    /// 真实系统通讯录自定义列表（CNGroup）；未授权系统通讯录时退回演示分组
+    private var groupFilters: [ContactListFilter] {
+        if store.hasLoadedSystemContacts {
+            return store.systemContactFilters.filter { $0.kind == .group }
         }
-        return groups
+        let grouped = Dictionary(grouping: store.contacts, by: \.groupName)
+        return grouped.keys.sorted().map { name in
+            let members = Set((grouped[name] ?? []).map(\.filterMembershipKey))
+            return ContactListFilter(
+                id: "mock:\(name)",
+                name: name,
+                kind: .group,
+                memberKeys: members,
+                count: members.count
+            )
+        }
+    }
+
+    private var activeFilter: ContactListFilter? {
+        guard selectedFilterID != Self.allContactsFilterID else { return nil }
+        return (containerFilters + groupFilters).first(where: { $0.id == selectedFilterID })
+    }
+
+    private var navigationTitleText: String {
+        activeFilter?.name ?? "通讯录"
     }
 
     private func rebuildGroupedContacts() {
         let filtered: [PhoneContact]
-        if selectedGroup == "所有联系人" || selectedGroup == "iCloud" {
-            filtered = store.contacts
+        if let active = activeFilter {
+            filtered = store.contacts.filter { active.memberKeys.contains($0.filterMembershipKey) }
         } else {
-            filtered = store.contacts.filter { $0.groupName == selectedGroup }
+            filtered = store.contacts
         }
         let grouped = Dictionary(grouping: filtered, by: \.sortKey)
         cachedGroupedContacts = grouped
@@ -44,6 +71,16 @@ struct ContactsView: View {
     var body: some View {
         NavigationStack(path: $navPath) {
             List {
+                if cachedGroupedContacts.isEmpty {
+                    ContentUnavailableView(
+                        "暂无联系人",
+                        systemImage: "person.2.slash",
+                        description: Text("当前筛选列表中没有包含电话号码的联系人。")
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
+
                 // 使用轻量化 UUID 导航栈 + 缓存分组结果，左边缘右滑返回时零重排、零图片重解码，保持 120fps 丝滑
                 ForEach(cachedGroupedContacts, id: \.0) { letter, items in
                     Section {
@@ -116,8 +153,16 @@ struct ContactsView: View {
                                     }
 
                                     Button {
-                                        let phones = contact.allPhoneNumbers.map { "\($0.label): \($0.number)" }.joined(separator: "\n")
-                                        sharePayload = SharePayload(text: "\(contact.name)\n\(phones)")
+                                        if let vcardURL = SystemContactsLoader.shared.exportVCardFile(
+                                            systemIdentifier: contact.systemIdentifier,
+                                            fallbackName: contact.name,
+                                            fallbackPhones: contact.allPhoneNumbers
+                                        ) {
+                                            sharePayload = SharePayload(items: [vcardURL])
+                                        } else {
+                                            let phones = contact.allPhoneNumbers.map { "\($0.label): \($0.number)" }.joined(separator: "\n")
+                                            sharePayload = SharePayload(items: ["\(contact.name)\n\(phones)"])
+                                        }
                                     } label: {
                                         Label("共享", systemImage: "square.and.arrow.up")
                                     }
@@ -133,7 +178,7 @@ struct ContactsView: View {
 
                                 Section {
                                     Button(role: .destructive) {
-                                        store.deleteContact(contact.id)
+                                        pendingDeleteContact = contact
                                     } label: {
                                         Label("删除联系人", systemImage: "trash")
                                     }
@@ -157,27 +202,57 @@ struct ContactsView: View {
             .navigationLinkIndicatorVisibility(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-            .navigationTitle(selectedGroup == "所有联系人" ? "通讯录" : selectedGroup)
+            .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Section("通讯录分类") {
-                            ForEach(availableGroups, id: \.self) { group in
-                                Button {
-                                    selectedGroup = group
-                                } label: {
-                                    if selectedGroup == group {
-                                        Label(group, systemImage: "checkmark")
-                                    } else {
-                                        Text(group)
+                        Section {
+                            Button {
+                                selectedFilterID = Self.allContactsFilterID
+                            } label: {
+                                if selectedFilterID == Self.allContactsFilterID {
+                                    Label("所有联系人 (\(store.contacts.count))", systemImage: "checkmark")
+                                } else {
+                                    Text("所有联系人 (\(store.contacts.count))")
+                                }
+                            }
+                        }
+
+                        if !containerFilters.isEmpty {
+                            Section("账户") {
+                                ForEach(containerFilters) { filter in
+                                    Button {
+                                        selectedFilterID = filter.id
+                                    } label: {
+                                        if selectedFilterID == filter.id {
+                                            Label("\(filter.name) (\(filter.count))", systemImage: "checkmark")
+                                        } else {
+                                            Text("\(filter.name) (\(filter.count))")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !groupFilters.isEmpty {
+                            Section("列表") {
+                                ForEach(groupFilters) { filter in
+                                    Button {
+                                        selectedFilterID = filter.id
+                                    } label: {
+                                        if selectedFilterID == filter.id {
+                                            Label("\(filter.name) (\(filter.count))", systemImage: "checkmark")
+                                        } else {
+                                            Text("\(filter.name) (\(filter.count))")
+                                        }
                                     }
                                 }
                             }
                         }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease")
-                            .foregroundStyle(selectedGroup == "所有联系人" ? Color.primary : Color.blue)
+                            .foregroundStyle(selectedFilterID == Self.allContactsFilterID ? Color.primary : Color.blue)
                     }
                 }
 
@@ -199,9 +274,12 @@ struct ContactsView: View {
                 }
             }
             .onChange(of: store.contactsRevision) { _, _ in
+                if selectedFilterID != Self.allContactsFilterID && activeFilter == nil {
+                    selectedFilterID = Self.allContactsFilterID
+                }
                 rebuildGroupedContacts()
             }
-            .onChange(of: selectedGroup) { _, _ in
+            .onChange(of: selectedFilterID) { _, _ in
                 rebuildGroupedContacts()
             }
             .sheet(isPresented: $showingNewContactSheet) {
@@ -209,13 +287,36 @@ struct ContactsView: View {
                     showingNewContactSheet = false
                     if let created {
                         store.addContact(created)
+                        Task {
+                            await store.syncSystemContacts()
+                        }
                     }
                 }
                 .ignoresSafeArea()
             }
             .sheet(item: $sharePayload) { payload in
-                NativeShareSheet(items: [payload.text])
+                NativeShareSheet(items: payload.items)
                     .presentationDetents([.medium, .large])
+            }
+            .confirmationDialog(
+                "从系统通讯录删除「\(pendingDeleteContact?.name ?? "")」？",
+                isPresented: Binding(
+                    get: { pendingDeleteContact != nil },
+                    set: { if !$0 { pendingDeleteContact = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("删除联系人", role: .destructive) {
+                    if let target = pendingDeleteContact {
+                        store.deleteContact(target.id)
+                    }
+                    pendingDeleteContact = nil
+                }
+                Button("取消", role: .cancel) {
+                    pendingDeleteContact = nil
+                }
+            } message: {
+                Text("此操作会同步删除 iPhone 系统通讯录中的对应联系人。")
             }
         }
     }

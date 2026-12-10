@@ -1,4 +1,5 @@
 import Foundation
+import Contacts
 import SwiftUI
 import Observation
 import UIKit
@@ -16,6 +17,7 @@ final class AppStore {
     var searchText: String = ""
 
     var contacts: [PhoneContact] = MockData.contacts()
+    var systemContactFilters: [ContactListFilter] = []
     var callRecords: [CallRecord] = MockData.callRecords()
     var conversations: [SMSConversation] = MockData.conversations()
     var gateway: U60GatewayStatus = U60GatewayStatus()
@@ -31,14 +33,59 @@ final class AppStore {
     var toastSymbol: String = "checkmark.circle.fill"
 
     private var toastTask: Task<Void, Never>?
-    private var captionTask: Task<Void, Never>?
+    private var contactStoreObserver: NSObjectProtocol?
+    private static let favoritesStorageKey = "echo.favoriteContactKeys"
 
     init() {
         bindSystemCallKit()
+        observeSystemContactChanges()
         LocalNotificationService.shared.requestAuthorizationIfNeeded()
         Task {
             await syncSystemContacts()
         }
+    }
+
+    private func observeSystemContactChanges() {
+        contactStoreObserver = NotificationCenter.default.addObserver(
+            forName: .CNContactStoreDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.syncSystemContacts()
+            }
+        }
+    }
+
+    private func loadFavoriteKeys() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: Self.favoritesStorageKey) ?? [])
+    }
+
+    private func saveFavoriteKeys(_ keys: Set<String>) {
+        UserDefaults.standard.set(Array(keys), forKey: Self.favoritesStorageKey)
+    }
+
+    func toggleFavorite(_ contact: PhoneContact) {
+        Haptics.light()
+        var favKeys = loadFavoriteKeys()
+        let key = contact.filterMembershipKey
+        let nextFav: Bool
+        if let idx = contacts.firstIndex(where: { $0.id == contact.id }) {
+            contacts[idx].isFavorite.toggle()
+            nextFav = contacts[idx].isFavorite
+        } else {
+            var added = contact
+            added.isFavorite = true
+            contacts.append(added)
+            nextFav = true
+        }
+        if nextFav {
+            favKeys.insert(key)
+        } else {
+            favKeys.remove(key)
+        }
+        saveFavoriteKeys(favKeys)
+        showToast(nextFav ? "已添加到个人收藏" : "已从个人收藏移除", symbol: "star.fill")
     }
 
     private func bindSystemCallKit() {
@@ -57,13 +104,21 @@ final class AppStore {
     }
 
     func syncSystemContacts(showFeedback: Bool = false) async {
-        let systemContacts = await SystemContactsLoader.shared.requestAndFetchSystemContacts()
-        if !systemContacts.isEmpty {
-            contacts = systemContacts
+        let snapshot = await SystemContactsLoader.shared.requestAndFetchSystemContacts()
+        if !snapshot.contacts.isEmpty {
+            let favKeys = loadFavoriteKeys()
+            var hydrated = snapshot.contacts
+            for i in hydrated.indices {
+                if favKeys.contains(hydrated[i].filterMembershipKey) {
+                    hydrated[i].isFavorite = true
+                }
+            }
+            contacts = hydrated
+            systemContactFilters = snapshot.filters
             hasLoadedSystemContacts = true
             contactsRevision += 1
             if showFeedback {
-                showToast("已同步 \(systemContacts.count) 位系统通讯录联系人", symbol: "person.crop.circle.badge.checkmark")
+                showToast("已同步 \(snapshot.contacts.count) 位系统通讯录联系人", symbol: "person.crop.circle.badge.checkmark")
             }
         } else if showFeedback {
             showToast("未授权系统通讯录，当前展示本地演示联系人", symbol: "person.crop.circle")
@@ -205,7 +260,6 @@ final class AppStore {
             }
             CallKitManager.shared.reportOutgoingConnected(callUUID: callID, at: now)
             Haptics.light()
-            startSimulatedLiveCaptions(for: sessionID)
         }
     }
 
@@ -259,7 +313,6 @@ final class AppStore {
             activeCall = session
         }
         CallKitManager.shared.configureAudioSession(speakerOn: session.isSpeakerOn)
-        startSimulatedLiveCaptions(for: session.id)
     }
 
     func toggleActiveCallSpeaker() {
@@ -277,9 +330,93 @@ final class AppStore {
         CallKitManager.shared.reportMute(callUUID: session.id, isMuted: nextMuted)
     }
 
-    func declineOrEndCall(fromSystemCallKit: Bool = false) {
-        captionTask?.cancel()
+    /// 真实启动 / 停止 AVAudioRecorder 本地通话录音（.m4a）
+    func toggleActiveCallRecording() {
         guard let session = activeCall else { return }
+        Haptics.light()
+        if session.isRecording {
+            if let finished = CallAudioRecorderService.shared.stopRecording() {
+                activeCall?.recordingFileName = finished.fileName
+            }
+            activeCall?.isRecording = false
+            activeCall?.recordingStartedAt = nil
+        } else {
+            let callID = session.id
+            Task {
+                let ok = await CallAudioRecorderService.shared.startRecording(callID: callID)
+                guard activeCall?.id == callID else {
+                    if ok { _ = CallAudioRecorderService.shared.stopRecording() }
+                    return
+                }
+                if ok {
+                    activeCall?.isRecording = true
+                    activeCall?.recordingStartedAt = Date()
+                    activeCall?.recordingFileName = "call_\(callID.uuidString).m4a"
+                } else {
+                    showToast("请在系统设置中允许访问麦克风以开启通话录音", symbol: "mic.slash.fill")
+                }
+            }
+        }
+    }
+
+    /// 真实启动 / 停止 SFSpeechRecognizer + AVAudioEngine 端侧实时麦克风转写
+    func toggleActiveCallLiveCaptions() {
+        guard let session = activeCall else { return }
+        Haptics.light()
+        let nextShow = !session.showLiveCaptions
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            activeCall?.showLiveCaptions = nextShow
+            if nextShow {
+                activeCall?.showInCallKeypad = false
+                activeCall?.liveCaptionStatusText = "正在启动端侧语音识别…"
+            }
+        }
+
+        if nextShow {
+            let callID = session.id
+            Task {
+                await LiveSpeechTranscriber.shared.start(
+                    onPartialOrFinal: { [weak self] text in
+                        guard let self, self.activeCall?.id == callID else { return }
+                        self.activeCall?.liveCaptionStatusText = nil
+                        let elapsed = max(0, Int(Date().timeIntervalSince(self.activeCall?.connectedAt ?? self.activeCall?.startedAt ?? Date())))
+                        let ts = NativeTimeFormatter.timerString(seconds: elapsed)
+                        let liveLine = TranscriptLine(speaker: "我（实时识别）", isRemote: false, timestamp: ts, text: text)
+                        if self.activeCall?.liveCaptionLines.isEmpty == true {
+                            self.activeCall?.liveCaptionLines = [liveLine]
+                        } else {
+                            self.activeCall?.liveCaptionLines[0] = liveLine
+                        }
+                    },
+                    onError: { [weak self] message in
+                        guard let self, self.activeCall?.id == callID else { return }
+                        self.activeCall?.liveCaptionStatusText = message
+                    }
+                )
+            }
+        } else {
+            LiveSpeechTranscriber.shared.stop()
+        }
+    }
+
+    func declineOrEndCall(fromSystemCallKit: Bool = false) {
+        LiveSpeechTranscriber.shared.stop()
+        guard let session = activeCall else { return }
+
+        var savedRecordingFileName = session.recordingFileName
+        var finishedURL: URL?
+        if session.isRecording || CallAudioRecorderService.shared.isRecording {
+            if let finished = CallAudioRecorderService.shared.stopRecording() {
+                savedRecordingFileName = finished.fileName
+                finishedURL = finished.url
+            }
+        } else if let name = savedRecordingFileName {
+            let url = CallAudioRecorderService.fileURL(for: name)
+            if FileManager.default.fileExists(atPath: url.path) {
+                finishedURL = url
+            }
+        }
+
         if !fromSystemCallKit {
             Haptics.medium()
             CallKitManager.shared.reportCallEnded(callUUID: session.id)
@@ -299,25 +436,20 @@ final class AppStore {
             direction = .outgoing
         }
 
-        let recordedTranscript: [TranscriptLine] = session.isAnswered && session.isRecording
-            ? (session.liveCaptionLines.isEmpty ? [
-                TranscriptLine(speaker: session.displayName, isRemote: true, timestamp: "00:02", text: "喂，你好，这边听得非常清楚。"),
-                TranscriptLine(speaker: "我", isRemote: false, timestamp: "00:06", text: "好的，测试 U60 Pro 经香港阿里云中继通话成功。")
-            ] : session.liveCaptionLines)
-            : []
-
+        let hasRealRecording = (finishedURL != nil)
+        let recordID = UUID()
         let record = CallRecord(
+            id: recordID,
             displayName: session.displayName,
             phoneNumber: session.phoneNumber,
             region: session.region,
             direction: direction,
             date: Date(),
             durationSeconds: duration,
-            hasRecording: session.isAnswered && session.isRecording,
-            aiSummary: (session.isAnswered && session.isRecording)
-                ? "本次通话通过家中 U60 Pro（联通 VoLTE）经香港阿里云完成，已自动保存本地录音与转写。"
-                : nil,
-            transcript: recordedTranscript,
+            hasRecording: hasRealRecording,
+            recordingFileName: savedRecordingFileName,
+            aiSummary: hasRealRecording ? "已保存本地真实录音（.m4a），端侧 SFSpeechRecognizer 正在转写文稿…" : nil,
+            transcript: session.liveCaptionLines,
             avatarInitials: session.avatarInitials,
             avatarSymbol: session.avatarSymbol,
             avatarHue: session.avatarHue
@@ -327,25 +459,19 @@ final class AppStore {
             callRecords.insert(record, at: 0)
             activeCall = nil
         }
-    }
 
-    private func startSimulatedLiveCaptions(for sessionID: UUID?) {
-        captionTask?.cancel()
-        guard let sessionID else { return }
-        let sampleLines: [(Bool, String, String)] = [
-            (true, "00:02", "喂，你好？现在听得清楚吗？"),
-            (false, "00:06", "很清楚，刚通过家中 U60 Pro 联通 VoLTE 接通的。"),
-            (true, "00:11", "完全没回声，延迟也很低，跟普通电话一样。")
-        ]
-        captionTask = Task {
-            for (index, item) in sampleLines.enumerated() {
-                try? await Task.sleep(for: .seconds(index == 0 ? 1.8 : 3.2))
-                guard !Task.isCancelled, activeCall?.id == sessionID else { return }
-                let speaker = item.0 ? (activeCall?.displayName ?? "对方") : "我"
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    activeCall?.liveCaptionLines.append(
-                        TranscriptLine(speaker: speaker, isRemote: item.0, timestamp: item.1, text: item.2)
-                    )
+        // 若存在真实录制的 .m4a 文件，后台调用苹果原生端侧 SFSpeechRecognizer 自动转写文稿
+        if let audioURL = finishedURL {
+            Task {
+                let recognized = await CallAudioRecorderService.shared.transcribeAudioFile(at: audioURL)
+                guard let idx = callRecords.firstIndex(where: { $0.id == recordID }) else { return }
+                if let recognized, !recognized.isEmpty {
+                    callRecords[idx].transcript = [
+                        TranscriptLine(speaker: "端侧识别", isRemote: false, timestamp: "00:00", text: recognized)
+                    ]
+                    callRecords[idx].aiSummary = "已通过苹果端侧语音识别（SFSpeechRecognizer）完成本地录音转文字。"
+                } else if callRecords[idx].transcript.isEmpty {
+                    callRecords[idx].aiSummary = "已保存本地真实录音（.m4a），可点击播放按钮直接回放。"
                 }
             }
         }
@@ -417,22 +543,55 @@ final class AppStore {
         guard let idx = contacts.firstIndex(where: { $0.id == id }) else { return }
         let normalized = Self.normalizeDigits(number)
         let alreadyExists = contacts[idx].allPhoneNumbers.contains { Self.normalizeDigits($0.number) == normalized }
+        let targetName = contacts[idx].name
+        let sysID = contacts[idx].systemIdentifier
+
         if !alreadyExists {
             contacts[idx].phoneNumbers.append(LabeledPhoneNumber(label: label, number: number))
             contactsRevision += 1
         }
         Haptics.success()
-        showToast("已将号码添加到「\(contacts[idx].name)」", symbol: "person.crop.circle.badge.plus")
+
+        if let sysID, !alreadyExists {
+            Task {
+                let saved = await SystemContactsLoader.shared.appendPhoneNumber(number, label: label, toSystemIdentifier: sysID)
+                if saved {
+                    showToast("已将号码真实写入系统联系人「\(targetName)」", symbol: "person.crop.circle.badge.plus")
+                    await syncSystemContacts()
+                } else {
+                    showToast("已添加到「\(targetName)」（系统通讯录写入权限不足）", symbol: "person.crop.circle.badge.plus")
+                }
+            }
+        } else {
+            showToast("已将号码添加到「\(targetName)」", symbol: "person.crop.circle.badge.plus")
+        }
     }
 
     func deleteContact(_ id: UUID) {
-        let name = contacts.first(where: { $0.id == id })?.name ?? "联系人"
+        guard let target = contacts.first(where: { $0.id == id }) else { return }
+        let name = target.name
+        let sysID = target.systemIdentifier
+
         withAnimation {
             contacts.removeAll { $0.id == id }
             contactsRevision += 1
         }
         Haptics.medium()
-        showToast("已删除联系人「\(name)」", symbol: "trash")
+
+        if let sysID {
+            Task {
+                let deleted = await SystemContactsLoader.shared.deleteContact(systemIdentifier: sysID)
+                if deleted {
+                    showToast("已从系统通讯录删除「\(name)」", symbol: "trash")
+                    await syncSystemContacts()
+                } else {
+                    showToast("删除系统联系人失败，请检查通讯录权限", symbol: "exclamationmark.triangle")
+                    await syncSystemContacts()
+                }
+            }
+        } else {
+            showToast("已删除联系人「\(name)」", symbol: "trash")
+        }
     }
 
     func setAsMyCard(_ id: UUID) {
