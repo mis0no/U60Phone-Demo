@@ -72,7 +72,7 @@ struct LoginView: View {
                     Text("不提供公开注册。登录会话将安全写入 iOS 系统 Keychain，并按账号/成员角色实施服务端授权隔离。")
                 }
 
-                Section("离线架构与体验评估") {
+                Section {
                     Button {
                         _ = store.signIn(
                             email: "owner@voxora.local",
@@ -85,6 +85,8 @@ struct LoginView: View {
                         Label("一键进入本地评估会话（无需云端服务器）", systemImage: "play.circle.fill")
                             .frame(maxWidth: .infinity)
                     }
+                } header: {
+                    Text("离线架构与体验评估")
                 } footer: {
                     Text("用于无云端部署时完整评估 VOXORA iOS 交互层级、通话状态机、双声道本机录音、同声传译、语音信箱、6 位配对码时效与签名更新防降级机制。进入后可随时在「我的 → 账号与会话」测试真实退出登录与重新认证。")
                 }

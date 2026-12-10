@@ -184,7 +184,7 @@ private struct GatewayPairingConfirmSheet: View {
                         .disabled(enteredCode.count != 6)
                     }
                 } else {
-                    Section("发起测试网关申请（评估用）") {
+                    Section {
                         Button {
                             store.generateEvaluationGatewayJoinRequest(type: .android)
                             feedbackMessage = nil
@@ -197,6 +197,8 @@ private struct GatewayPairingConfirmSheet: View {
                         } label: {
                             Label("模拟新「Linux 网关」生成 6 位加入码", systemImage: "cpu")
                         }
+                    } header: {
+                        Text("发起测试网关申请（评估用）")
                     } footer: {
                         Text("重新申请会产生新的临时申请，不延长原码；加入码绝不写入普通设置、日志、诊断或持久化明文。")
                     }
