@@ -58,9 +58,7 @@ struct ContactDetailView: View {
                             // 4 颗 62×62pt 纯原生高透光 .glassEffect(.clear.interactive(), in: .circle) 按钮（间距 10pt，纯白实心图标）
                             HStack(spacing: 10) {
                                 posterActionCircle(symbol: "message.fill") {
-                                    _ = store.startOrOpenConversation(recipient: contact.phoneNumber, initialText: "")
-                                    store.selectedTab = .messages
-                                    store.showToast("已打开与「\(contact.name)」的信息", symbol: "message.fill")
+                                    store.openMessageFlow(phoneNumber: contact.phoneNumber, displayName: contact.name)
                                 }
 
                                 posterActionCircle(symbol: "phone.fill") {

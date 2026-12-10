@@ -104,9 +104,7 @@ struct CallsView: View {
                                     }
 
                                     Button {
-                                        _ = store.startOrOpenConversation(recipient: record.phoneNumber, initialText: "")
-                                        store.selectedTab = .messages
-                                        store.showToast("已打开与「\(record.displayName)」的信息", symbol: "message.fill")
+                                        store.openMessageFlow(phoneNumber: record.phoneNumber, displayName: record.displayName)
                                     } label: {
                                         Label("信息", systemImage: "message")
                                     }

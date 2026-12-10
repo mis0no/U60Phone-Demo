@@ -356,7 +356,7 @@ struct CallSession: Identifiable, Equatable {
     var connectedAt: Date?
     var isMuted: Bool = false
     var isSpeakerOn: Bool = false
-    var isRecording: Bool = true
+    var isRecording: Bool = false
     var showLiveCaptions: Bool = false
     var showInCallKeypad: Bool = false
     var dtmfEntered: String = ""
@@ -384,7 +384,7 @@ struct U60GatewayStatus {
     var deviceTempCelsius: Double = 34.2
     var telemetryBlockedCount: Int = 1284
     var apnsReady: Bool = true
-    var autoRecordCalls: Bool = true
+    var autoRecordCalls: Bool = false
 }
 
 // MARK: - Verification Code Extractor & Relative Time Formatter

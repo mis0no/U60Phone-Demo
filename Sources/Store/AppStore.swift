@@ -3,6 +3,12 @@ import SwiftUI
 import Observation
 import UIKit
 
+struct ComposeMessageRequest: Identifiable, Equatable {
+    let id = UUID()
+    let recipientPhone: String
+    let recipientName: String?
+}
+
 @MainActor
 @Observable
 final class AppStore {
@@ -18,6 +24,8 @@ final class AppStore {
     var myCardContactID: UUID?
     var showingDeviceSheet: Bool = false
     var hasLoadedSystemContacts: Bool = false
+    var pendingConversationIDToOpen: UUID?
+    var composeMessageRequest: ComposeMessageRequest?
     var toastMessage: String?
     var toastSymbol: String = "checkmark.circle.fill"
 
@@ -168,16 +176,20 @@ final class AppStore {
             isAnswered: false,
             startedAt: Date(),
             connectedAt: nil,
-            isRecording: gateway.autoRecordCalls
+            isRecording: false
         )
 
-        // 真实上报给系统 CallKit（仅传纯净姓名/号码，同步写入系统「电话」App 最近通话）
-        CallKitManager.shared.reportOutgoingCall(
-            callUUID: callID,
-            phoneNumber: trimmed,
-            contactName: matched?.name
-        )
-        CallKitManager.shared.configureAudioSession(speakerOn: false)
+        // 先让通话页全屏淡入过渡零延迟启动（120fps），紧接着在下一轮异步上报 CallKit（音频会话已在后台队列配置，不卡顿主线程）
+        let contactName = matched?.name
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            guard activeCall?.id == callID else { return }
+            CallKitManager.shared.reportOutgoingCall(
+                callUUID: callID,
+                phoneNumber: trimmed,
+                contactName: contactName
+            )
+        }
 
         // 模拟 1.2 秒内经香港阿里云建立 VoLTE 语音通道
         let sessionID = activeCall?.id
@@ -215,7 +227,7 @@ final class AppStore {
             isAnswered: false,
             startedAt: Date(),
             connectedAt: nil,
-            isRecording: gateway.autoRecordCalls
+            isRecording: false
         )
 
         // 真实上报 CallKit 来电：锁屏时由系统直接展示原生锁屏壁纸模糊来电界面
@@ -463,6 +475,37 @@ final class AppStore {
                 )
             }
             Haptics.light()
+        }
+    }
+
+    /// 查找指定号码是否已有过往短信历史记录（仅匹配真实含消息记录的对话）
+    func existingConversationWithHistory(matching phoneNumber: String) -> SMSConversation? {
+        let normalized = Self.normalizeDigits(phoneNumber)
+        guard !normalized.isEmpty else { return nil }
+        return conversations.first { conv in
+            guard !conv.messages.isEmpty else { return false }
+            let candidate = Self.normalizeDigits(conv.phoneNumber)
+            guard !candidate.isEmpty else { return false }
+            return candidate == normalized || candidate.hasSuffix(normalized) || normalized.hasSuffix(candidate)
+        }
+    }
+
+    /// 统一「信息」按钮跳转逻辑：
+    /// 1. 短信记录里有过往记录 -> 切至信息页并直接推入该过往对话窗口
+    /// 2. 没有过往记录 -> 自下而上弹出非全屏「新信息」Sheet，自动填好收件人
+    func openMessageFlow(phoneNumber: String, displayName: String? = nil) {
+        let trimmed = phoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        if let existing = existingConversationWithHistory(matching: trimmed) {
+            pendingConversationIDToOpen = existing.id
+            selectedTab = .messages
+        } else {
+            let resolvedName = displayName ?? contact(matching: trimmed)?.name
+            composeMessageRequest = ComposeMessageRequest(
+                recipientPhone: trimmed,
+                recipientName: resolvedName
+            )
         }
     }
 

@@ -266,7 +266,7 @@ struct PosterMeshBackgroundView: View {
     ]
 
     var body: some View {
-        if blurPhotoForCallScreen, let imageData, let uiImage = UIImage(data: imageData) {
+        if blurPhotoForCallScreen, let imageData, let uiImage = PosterPaletteExtractor.cachedImage(for: imageData) {
             let pixelW = uiImage.cgImage?.width ?? Int(uiImage.size.width * uiImage.scale)
             let pixelH = uiImage.cgImage?.height ?? Int(uiImage.size.height * uiImage.scale)
             let isHighResPhoto = min(pixelW, pixelH) >= 512
@@ -329,6 +329,21 @@ enum PosterPaletteExtractor {
 
     private static var meshCache: [CacheKey: [Color]] = [:]
     private static var spatialCallCache: [CacheKey: [Color]] = [:]
+    private static let imageCache: NSCache<NSNumber, UIImage> = {
+        let cache = NSCache<NSNumber, UIImage>()
+        cache.countLimit = 48
+        return cache
+    }()
+
+    static func cachedImage(for imageData: Data) -> UIImage? {
+        let key = NSNumber(value: imageData.hashValue)
+        if let hit = imageCache.object(forKey: key) {
+            return hit
+        }
+        guard let decoded = UIImage(data: imageData) else { return nil }
+        imageCache.setObject(decoded, forKey: key)
+        return decoded
+    }
 
     /// 无头像默认日间 3×3 网格海报（按 iPhone 18 Pro Lina Fan 日间实测采样）
     static let defaultNoPhotoLightMesh: [Color] = [

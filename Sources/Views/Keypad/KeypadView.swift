@@ -125,8 +125,7 @@ private struct KeypadNumberHeader: View {
                 .buttonStyle(.plain)
             } else if !dialState.dialedNumber.isEmpty {
                 Button("发送短信给此号码") {
-                    _ = store.startOrOpenConversation(recipient: dialState.dialedNumber, initialText: "")
-                    store.selectedTab = .messages
+                    store.openMessageFlow(phoneNumber: dialState.dialedNumber)
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.blue)

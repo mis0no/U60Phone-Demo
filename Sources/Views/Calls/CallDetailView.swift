@@ -43,9 +43,7 @@ struct CallDetailView: View {
                         // 4 颗统一原生高透光 .glassEffect(.clear.interactive(), in: .circle) 按钮
                         HStack(spacing: 14) {
                             quickActionButton(title: "信息", symbol: "message.fill") {
-                                _ = store.startOrOpenConversation(recipient: record.phoneNumber, initialText: "")
-                                store.selectedTab = .messages
-                                store.showToast("已切换到与「\(record.displayName)」的短信", symbol: "message.fill")
+                                store.openMessageFlow(phoneNumber: record.phoneNumber, displayName: record.displayName)
                             }
                             quickActionButton(title: "呼叫", symbol: "phone.fill") {
                                 store.startOutgoingCall(

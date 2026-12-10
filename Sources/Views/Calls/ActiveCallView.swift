@@ -391,8 +391,7 @@ private struct InCallCallerCardSheet: View {
                         HStack(spacing: 10) {
                             sheetActionButton(symbol: "message.fill") {
                                 dismiss()
-                                _ = store.startOrOpenConversation(recipient: phoneNumber, initialText: "")
-                                store.selectedTab = .messages
+                                store.openMessageFlow(phoneNumber: phoneNumber, displayName: currentContact?.name ?? displayName)
                             }
                             sheetActionButton(symbol: "phone.fill") {
                                 dismiss()

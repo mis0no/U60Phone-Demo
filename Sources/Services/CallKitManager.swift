@@ -12,6 +12,7 @@ final class CallKitManager: NSObject {
 
     private let provider: CXProvider
     private let callController = CXCallController()
+    private let audioQueue = DispatchQueue(label: "com.calla.audio.session", qos: .userInitiated)
     private var trackedCallUUIDs: Set<UUID> = []
 
     var onAnswerFromSystem: ((UUID) -> Void)?
@@ -86,23 +87,28 @@ final class CallKitManager: NSObject {
         deactivateAudioSession()
     }
 
+    /// 音频会话配置全部放到后台串行队列执行，彻底杜绝 AVAudioSession IPC 阻塞主线程导致拨号/切页卡顿
     func configureAudioSession(speakerOn: Bool) {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(
-                .playAndRecord,
-                mode: .voiceChat,
-                options: [.allowBluetooth, .duckOthers]
-            )
-            try session.setActive(true)
-            try session.overrideOutputAudioPort(speakerOn ? .speaker : .none)
-        } catch {
-            // 保持静默容错，不中断 UI 通话状态
+        audioQueue.async {
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(
+                    .playAndRecord,
+                    mode: .voiceChat,
+                    options: [.allowBluetooth, .duckOthers]
+                )
+                try session.setActive(true)
+                try session.overrideOutputAudioPort(speakerOn ? .speaker : .none)
+            } catch {
+                // 保持静默容错，不中断 UI 通话状态
+            }
         }
     }
 
     func deactivateAudioSession() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        audioQueue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 

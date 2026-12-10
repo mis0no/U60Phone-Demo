@@ -157,9 +157,23 @@ struct MessagesView: View {
             .navigationBarTitleDisplayMode(.large)
             .toolbar(tabBarVisibility, for: .tabBar)
             .onAppear {
-                if navPath.isEmpty && tabBarVisibility != .visible {
+                if let pendingID = store.pendingConversationIDToOpen {
+                    store.pendingConversationIDToOpen = nil
+                    filterMode = .all
+                    store.markConversationRead(pendingID)
+                    tabBarVisibility = .hidden
+                    navPath = [pendingID]
+                } else if navPath.isEmpty && tabBarVisibility != .visible {
                     tabBarVisibility = .visible
                 }
+            }
+            .onChange(of: store.pendingConversationIDToOpen) { _, pendingID in
+                guard let pendingID else { return }
+                store.pendingConversationIDToOpen = nil
+                filterMode = .all
+                store.markConversationRead(pendingID)
+                tabBarVisibility = .hidden
+                navPath = [pendingID]
             }
             .onChange(of: navPath) { _, newPath in
                 if let activeID = newPath.last {

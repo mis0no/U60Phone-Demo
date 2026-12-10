@@ -52,6 +52,16 @@ struct MainTabView: View {
                 DeviceDashboardSheet()
                     .presentationDetents([.large])
             }
+            // 无过往短信记录时，以原生自下而上非全屏 Sheet 弹出「新信息」并预填收件人
+            .sheet(item: $bindableStore.composeMessageRequest) { request in
+                NewMessageSheet(
+                    initialRecipient: request.recipientPhone,
+                    initialRecipientName: request.recipientName
+                ) { openedID in
+                    store.pendingConversationIDToOpen = openedID
+                    store.selectedTab = .messages
+                }
+            }
 
             // 改为与 iOS 原生电话一致的全屏淡入缩放过渡（取消 .fullScreenCover 从底部弹出的 sheet 动画）
             if let session = store.activeCall {

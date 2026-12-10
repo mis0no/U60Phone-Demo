@@ -4,9 +4,24 @@ struct NewMessageSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
-    @State private var recipient: String = ""
+    @State private var recipient: String
     @State private var messageText: String = ""
+    @FocusState private var isMessageFieldFocused: Bool
+
+    let initialRecipientPhone: String
+    let initialRecipientName: String?
     let onOpenConversation: (UUID) -> Void
+
+    init(
+        initialRecipient: String = "",
+        initialRecipientName: String? = nil,
+        onOpenConversation: @escaping (UUID) -> Void
+    ) {
+        _recipient = State(initialValue: initialRecipient)
+        self.initialRecipientPhone = initialRecipient
+        self.initialRecipientName = initialRecipientName
+        self.onOpenConversation = onOpenConversation
+    }
 
     var body: some View {
         NavigationStack {
@@ -15,6 +30,18 @@ struct NewMessageSheet: View {
                     Text("收件人：")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+
+                    if let name = initialRecipientName,
+                       !name.isEmpty,
+                       !initialRecipientPhone.isEmpty,
+                       recipient == initialRecipientPhone {
+                        Text(name)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.blue.opacity(0.14), in: Capsule())
+                    }
 
                     TextField("姓名或中国大陆手机号", text: $recipient)
                         .textContentType(.telephoneNumber)
@@ -54,6 +81,7 @@ struct NewMessageSheet: View {
                 // 底部液态玻璃输入栏（取消输入框内文字提示）
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("", text: $messageText, axis: .vertical)
+                        .focused($isMessageFieldFocused)
                         .lineLimit(1...4)
                         .padding(.leading, 14)
                         .padding(.vertical, 9)
@@ -87,6 +115,11 @@ struct NewMessageSheet: View {
                     Button("取消") {
                         dismiss()
                     }
+                }
+            }
+            .onAppear {
+                if !recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    isMessageFieldFocused = true
                 }
             }
         }

@@ -57,8 +57,8 @@ struct ContactsView: View {
                                         Divider()
                                     }
 
-                                    HStack(spacing: 14) {
-                                        ContactAvatarView(contact: contact, size: 40)
+                                    HStack(spacing: 18) {
+                                        ContactAvatarView(contact: contact, size: 45)
                                         Text(contact.name)
                                             .font(.body.weight(.medium))
                                             .foregroundStyle(.primary)
@@ -69,11 +69,11 @@ struct ContactsView: View {
                                             }
                                         Spacer()
                                     }
-                                    .padding(.vertical, 14)
+                                    .padding(.vertical, 16)
                                 }
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                             .listRowBackground(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
                             .animation(.easeOut(duration: 0.28), value: isRowSelected)
                             // 规则 3：每组最后一个联系人到下一个首字母之间无横线
@@ -83,9 +83,7 @@ struct ContactsView: View {
                             .contextMenu {
                                 Section {
                                     Button {
-                                        _ = store.startOrOpenConversation(recipient: contact.phoneNumber, initialText: "")
-                                        store.selectedTab = .messages
-                                        store.showToast("已打开与「\(contact.name)」的信息", symbol: "message.fill")
+                                        store.openMessageFlow(phoneNumber: contact.phoneNumber, displayName: contact.name)
                                     } label: {
                                         Label("信息", systemImage: "message")
                                     }
@@ -143,13 +141,13 @@ struct ContactsView: View {
                             }
                         }
                     } header: {
-                        // 悬浮首字母仅保留文字本身，无横线（杜绝快速滑动时的横线闪烁）
+                        // 悬浮首字母仅保留文字本身，无横线（杜绝快速滑动时的横线闪烁），精确对齐 iPhone 18 Pro 分组高度
                         Text(letter)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .textCase(nil)
-                            .padding(.top, 4)
-                            .padding(.bottom, 2)
+                            .padding(.top, 10)
+                            .padding(.bottom, 4)
                     }
                     .sectionIndexLabel(Text(letter))
                 }
