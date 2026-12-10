@@ -518,6 +518,39 @@ final class AppStore {
         }
     }
 
+    func markConversationsRead(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        for idx in conversations.indices where ids.contains(conversations[idx].id) {
+            conversations[idx].unreadCount = 0
+        }
+        Haptics.light()
+    }
+
+    func markAllConversationsRead() {
+        for idx in conversations.indices {
+            conversations[idx].unreadCount = 0
+        }
+        Haptics.light()
+    }
+
+    func markConversationsUnread(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        for idx in conversations.indices where ids.contains(conversations[idx].id) {
+            if conversations[idx].unreadCount == 0 {
+                conversations[idx].unreadCount = 1
+            }
+        }
+        Haptics.light()
+    }
+
+    func deleteConversations(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        withAnimation {
+            conversations.removeAll { ids.contains($0.id) }
+        }
+        Haptics.medium()
+    }
+
     func deleteCallRecord(_ id: UUID) {
         withAnimation {
             callRecords.removeAll { $0.id == id }

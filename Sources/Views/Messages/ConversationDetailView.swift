@@ -143,20 +143,6 @@ struct ConversationDetailView: View {
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    // 右侧电话按钮保留一键拨号功能（左侧返回键与右侧电话键均保持纯原生导航栏液态玻璃）
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            store.startOutgoingCall(
-                                name: conversation.senderName,
-                                number: conversation.phoneNumber
-                            )
-                        } label: {
-                            Image(systemName: "phone.fill")
-                                .foregroundStyle(.blue)
-                        }
-                    }
-                }
                 .navigationDestination(item: $selectedContactForDetail) { contact in
                     ContactDetailView(contact: contact)
                 }

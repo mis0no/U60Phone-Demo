@@ -14,16 +14,19 @@ struct MessagesView: View {
     @State private var filterMode: MessageFilterMode = .all
     @State private var showingNewMessageSheet = false
     @State private var tabBarVisibility: Visibility = .visible
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<UUID> = []
+    @State private var showingBatchDeleteConfirm = false
 
     private var pinnedConversations: [SMSConversation] {
-        guard filterMode == .all else { return [] }
+        guard filterMode == .all, !isSelecting else { return [] }
         return store.conversations.filter(\.isPinned)
     }
 
     private var listConversations: [SMSConversation] {
         switch filterMode {
         case .all:
-            return store.conversations.filter { !$0.isPinned }
+            return isSelecting ? store.conversations : store.conversations.filter { !$0.isPinned }
         case .otp:
             return store.conversations.filter { $0.latestVerificationCode != nil }
         case .unread:
@@ -33,11 +36,15 @@ struct MessagesView: View {
         }
     }
 
+    private var hasAnySelectedUnread: Bool {
+        store.conversations.contains { selectedIDs.contains($0.id) && $0.unreadCount > 0 }
+    }
+
     var body: some View {
         NavigationStack(path: $navPath) {
             List {
-                // 最新验证码极速识别卡片（系统蓝配色）
-                if let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
+                // 最新验证码极速识别卡片（系统蓝配色；多选模式下隐藏保持列表整洁）
+                if !isSelecting, let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
                     Section {
                         otpBannerCard(sender: otp.sender, code: otp.code, date: otp.date, conversationID: otp.conversationID)
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
@@ -72,78 +79,110 @@ struct MessagesView: View {
                     } else {
                         ForEach(listConversations) { conv in
                             let matchedContact = store.contact(matching: conv.phoneNumber)
-                            let isRowSelected = navPath.last == conv.id
-                            NavigationLink(value: conv.id) {
-                                ConversationRow(conversation: conv, matchedContact: matchedContact)
-                            }
-                            .navigationLinkIndicatorVisibility(.hidden)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(isRowSelected ? Color(uiColor: .systemFill) : Color.clear)
-                            .animation(.easeOut(duration: 0.28), value: isRowSelected)
-                            // 左侧滑出系统蓝「标为已读/未读」
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                Button {
-                                    store.toggleUnreadConversation(conv.id)
-                                } label: {
-                                    Label(
-                                        conv.unreadCount > 0 ? "标为已读" : "标为未读",
-                                        systemImage: conv.unreadCount > 0 ? "message.fill" : "message.badge.filled.fill"
-                                    )
+                            let isNavHighlighted = !isSelecting && navPath.last == conv.id
+                            let isMultiSelected = isSelecting && selectedIDs.contains(conv.id)
+
+                            Group {
+                                if isSelecting {
+                                    Button {
+                                        toggleSelection(conv.id)
+                                    } label: {
+                                        ConversationRow(
+                                            conversation: conv,
+                                            matchedContact: matchedContact,
+                                            isSelecting: true,
+                                            isSelected: isMultiSelected
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    NavigationLink(value: conv.id) {
+                                        ConversationRow(
+                                            conversation: conv,
+                                            matchedContact: matchedContact,
+                                            isSelecting: false,
+                                            isSelected: false
+                                        )
+                                    }
+                                    .navigationLinkIndicatorVisibility(.hidden)
+                                    // 长按呼出纯净气泡对话窗 + 4 项扩展菜单（仅非多选模式下启用）
+                                    .contextMenu {
+                                        Button {
+                                            store.togglePinConversation(conv.id)
+                                        } label: {
+                                            Label(conv.isPinned ? "取消置顶" : "置顶", systemImage: conv.isPinned ? "pin.slash" : "pin")
+                                        }
+
+                                        Button {
+                                            store.toggleUnreadConversation(conv.id)
+                                        } label: {
+                                            Label(
+                                                conv.unreadCount > 0 ? "标为已读" : "标为未读",
+                                                systemImage: conv.unreadCount > 0 ? "message" : "message.badge"
+                                            )
+                                        }
+
+                                        Button {
+                                            store.toggleMuteConversation(conv.id)
+                                        } label: {
+                                            Label(
+                                                conv.isMuted ? "显示提醒" : "隐藏提醒",
+                                                systemImage: conv.isMuted ? "bell" : "bell.slash"
+                                            )
+                                        }
+
+                                        Button(role: .destructive) {
+                                            store.deleteConversation(conv.id)
+                                        } label: {
+                                            Label("删除", systemImage: "trash")
+                                        }
+                                    } preview: {
+                                        PureChatBubblePreview(conversation: conv)
+                                            .frame(width: 344, height: 370)
+                                    }
                                 }
-                                .tint(.blue)
+                            }
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(
+                                isMultiSelected
+                                    ? Color(uiColor: .secondarySystemFill)
+                                    : (isNavHighlighted ? Color(uiColor: .systemFill) : Color.clear)
+                            )
+                            .animation(.easeOut(duration: 0.22), value: isNavHighlighted)
+                            .animation(.easeOut(duration: 0.16), value: isMultiSelected)
+                            // 左侧滑出系统蓝「标为已读/未读」（多选模式下禁用侧滑）
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                if !isSelecting {
+                                    Button {
+                                        store.toggleUnreadConversation(conv.id)
+                                    } label: {
+                                        Label(
+                                            conv.unreadCount > 0 ? "标为已读" : "标为未读",
+                                            systemImage: conv.unreadCount > 0 ? "message.fill" : "message.badge.filled.fill"
+                                        )
+                                    }
+                                    .tint(.blue)
+                                }
                             }
                             // 右侧滑出靛紫「免打扰」+ 红色「删除」
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) {
-                                    store.deleteConversation(conv.id)
-                                } label: {
-                                    Label("删除", systemImage: "trash.fill")
-                                }
+                                if !isSelecting {
+                                    Button(role: .destructive) {
+                                        store.deleteConversation(conv.id)
+                                    } label: {
+                                        Label("删除", systemImage: "trash.fill")
+                                    }
 
-                                Button {
-                                    store.toggleMuteConversation(conv.id)
-                                } label: {
-                                    Label(
-                                        conv.isMuted ? "显示提醒" : "隐藏提醒",
-                                        systemImage: conv.isMuted ? "bell.fill" : "bell.slash.fill"
-                                    )
+                                    Button {
+                                        store.toggleMuteConversation(conv.id)
+                                    } label: {
+                                        Label(
+                                            conv.isMuted ? "显示提醒" : "隐藏提醒",
+                                            systemImage: conv.isMuted ? "bell.fill" : "bell.slash.fill"
+                                        )
+                                    }
+                                    .tint(.indigo)
                                 }
-                                .tint(.indigo)
-                            }
-                            // 长按呼出纯净气泡对话窗 + 4 项扩展菜单（去 Ask Siri）
-                            .contextMenu {
-                                Button {
-                                    store.togglePinConversation(conv.id)
-                                } label: {
-                                    Label(conv.isPinned ? "取消置顶" : "置顶", systemImage: conv.isPinned ? "pin.slash" : "pin")
-                                }
-
-                                Button {
-                                    store.toggleUnreadConversation(conv.id)
-                                } label: {
-                                    Label(
-                                        conv.unreadCount > 0 ? "标为已读" : "标为未读",
-                                        systemImage: conv.unreadCount > 0 ? "message" : "message.badge"
-                                    )
-                                }
-
-                                Button {
-                                    store.toggleMuteConversation(conv.id)
-                                } label: {
-                                    Label(
-                                        conv.isMuted ? "显示提醒" : "隐藏提醒",
-                                        systemImage: conv.isMuted ? "bell" : "bell.slash"
-                                    )
-                                }
-
-                                Button(role: .destructive) {
-                                    store.deleteConversation(conv.id)
-                                } label: {
-                                    Label("删除", systemImage: "trash")
-                                }
-                            } preview: {
-                                PureChatBubblePreview(conversation: conv)
-                                    .frame(width: 344, height: 370)
                             }
                         }
                     }
@@ -156,20 +195,28 @@ struct MessagesView: View {
             .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
             .navigationBarTitleDisplayMode(.large)
             .toolbar(tabBarVisibility, for: .tabBar)
+            .safeAreaInset(edge: .bottom) {
+                if isSelecting {
+                    selectionBottomBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
             .onAppear {
                 if let pendingID = store.pendingConversationIDToOpen {
                     store.pendingConversationIDToOpen = nil
+                    if isSelecting { exitSelectionMode() }
                     filterMode = .all
                     store.markConversationRead(pendingID)
                     tabBarVisibility = .hidden
                     navPath = [pendingID]
-                } else if navPath.isEmpty && tabBarVisibility != .visible {
+                } else if navPath.isEmpty && !isSelecting && tabBarVisibility != .visible {
                     tabBarVisibility = .visible
                 }
             }
             .onChange(of: store.pendingConversationIDToOpen) { _, pendingID in
                 guard let pendingID else { return }
                 store.pendingConversationIDToOpen = nil
+                if isSelecting { exitSelectionMode() }
                 filterMode = .all
                 store.markConversationRead(pendingID)
                 tabBarVisibility = .hidden
@@ -179,53 +226,88 @@ struct MessagesView: View {
                 if let activeID = newPath.last {
                     store.markConversationRead(activeID)
                     tabBarVisibility = .hidden
-                } else {
+                } else if !isSelecting {
                     tabBarVisibility = .visible
                 }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Section("筛选信息") {
-                            ForEach(MessageFilterMode.allCases, id: \.self) { mode in
+                    if isSelecting {
+                        // 严格复刻系统原生多选模式左上角蓝色圆形 ✓ 完成按钮
+                        Button {
+                            exitSelectionMode()
+                        } label: {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.blue)
+                        .accessibilityLabel("完成")
+                    } else {
+                        Menu {
+                            Section {
                                 Button {
-                                    withAnimation { filterMode = mode }
+                                    enterSelectionMode()
                                 } label: {
-                                    if filterMode == mode {
-                                        Label(mode.rawValue, systemImage: "checkmark")
-                                    } else {
-                                        Text(mode.rawValue)
+                                    Label("选择", systemImage: "checkmark.circle")
+                                }
+                            }
+
+                            Section("筛选信息") {
+                                ForEach(MessageFilterMode.allCases, id: \.self) { mode in
+                                    Button {
+                                        withAnimation { filterMode = mode }
+                                    } label: {
+                                        if filterMode == mode {
+                                            Label(mode.rawValue, systemImage: "checkmark")
+                                        } else {
+                                            Text(mode.rawValue)
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        Section("网关调试") {
-                            Button {
-                                store.simulateIncomingOTPSMS()
-                            } label: {
-                                Label("模拟收到新验证码", systemImage: "key.fill")
+                            Section("网关调试") {
+                                Button {
+                                    store.simulateIncomingOTPSMS()
+                                } label: {
+                                    Label("模拟收到新验证码", systemImage: "key.fill")
+                                }
+                                Button {
+                                    store.showingDeviceSheet = true
+                                } label: {
+                                    Label("查看 U60 Pro 短信网关", systemImage: "antenna.radiowaves.left.and.right")
+                                }
                             }
-                            Button {
-                                store.showingDeviceSheet = true
-                            } label: {
-                                Label("查看 U60 Pro 短信网关", systemImage: "antenna.radiowaves.left.and.right")
-                            }
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease")
+                                .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
                         }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                            .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
                     }
                 }
 
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingNewMessageSheet = true
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                            .offset(y: -1)
+                if !isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showingNewMessageSheet = true
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                                .offset(y: -1)
+                        }
                     }
                 }
+            }
+            .confirmationDialog(
+                "删除选中的 \(selectedIDs.count) 个对话？",
+                isPresented: $showingBatchDeleteConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("删除", role: .destructive) {
+                    store.deleteConversations(selectedIDs)
+                    exitSelectionMode()
+                }
+                Button("取消", role: .cancel) {}
             }
             .navigationDestination(for: UUID.self) { convID in
                 ConversationDetailView(conversationID: convID)
@@ -235,6 +317,88 @@ struct MessagesView: View {
                     openConversation(openedID)
                 }
             }
+        }
+    }
+
+    /// 严格复刻系统原生信息多选底栏：左悬浮「已读 / 未读 / 全部已读」液态玻璃胶囊 + 右悬浮圆形垃圾桶液态玻璃按钮
+    private var selectionBottomBar: some View {
+        let leftTitle: String = {
+            if selectedIDs.isEmpty {
+                return "全部已读"
+            }
+            return hasAnySelectedUnread ? "已读" : "未读"
+        }()
+
+        let leftEnabled: Bool = selectedIDs.isEmpty ? (store.totalUnreadMessages > 0) : true
+
+        return GlassEffectContainer(spacing: 16) {
+            HStack {
+                Button {
+                    if selectedIDs.isEmpty {
+                        store.markAllConversationsRead()
+                    } else if hasAnySelectedUnread {
+                        store.markConversationsRead(selectedIDs)
+                    } else {
+                        store.markConversationsUnread(selectedIDs)
+                    }
+                    exitSelectionMode()
+                } label: {
+                    Text(leftTitle)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(leftEnabled ? Color.primary : Color.secondary.opacity(0.45))
+                        .padding(.horizontal, 20)
+                        .frame(height: 48)
+                }
+                .buttonStyle(.plain)
+                .disabled(!leftEnabled)
+                .glassEffect(.regular.interactive(), in: .capsule)
+
+                Spacer()
+
+                Button {
+                    showingBatchDeleteConfirm = true
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(selectedIDs.isEmpty ? Color.secondary.opacity(0.45) : Color.primary)
+                        .frame(width: 48, height: 48)
+                }
+                .buttonStyle(.plain)
+                .disabled(selectedIDs.isEmpty)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("删除所选对话")
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 10)
+        }
+    }
+
+    private func enterSelectionMode() {
+        Haptics.light()
+        selectedIDs.removeAll()
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+            isSelecting = true
+            tabBarVisibility = .hidden
+        }
+    }
+
+    private func exitSelectionMode() {
+        Haptics.light()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+            isSelecting = false
+            selectedIDs.removeAll()
+            if navPath.isEmpty {
+                tabBarVisibility = .visible
+            }
+        }
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        Haptics.light()
+        if selectedIDs.contains(id) {
+            selectedIDs.remove(id)
+        } else {
+            selectedIDs.insert(id)
         }
     }
 
@@ -596,14 +760,25 @@ private struct PureChatBubblePreview: View {
 private struct ConversationRow: View {
     let conversation: SMSConversation
     let matchedContact: PhoneContact?
+    var isSelecting: Bool = false
+    var isSelected: Bool = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
-            Circle()
-                .fill(conversation.unreadCount > 0 ? Color.blue : Color.clear)
-                .frame(width: 10, height: 10)
-                .padding(.leading, 8)
-                .padding(.trailing, 8)
+            if isSelecting {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 23, weight: .regular))
+                    .foregroundStyle(isSelected ? Color.blue : Color.secondary.opacity(0.45))
+                    .frame(width: 24, height: 24)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 14)
+            } else {
+                Circle()
+                    .fill(conversation.unreadCount > 0 ? Color.blue : Color.clear)
+                    .frame(width: 10, height: 10)
+                    .padding(.leading, 8)
+                    .padding(.trailing, 8)
+            }
 
             Group {
                 if let matchedContact {
@@ -635,9 +810,11 @@ private struct ConversationRow: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.tertiary)
+                        if !isSelecting {
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 }
 
@@ -663,5 +840,6 @@ private struct ConversationRow: View {
         .padding(.trailing, 16)
         .padding(.vertical, 10)
         .frame(minHeight: 86, alignment: .center)
+        .contentShape(Rectangle())
     }
 }
