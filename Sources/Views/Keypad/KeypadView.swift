@@ -66,6 +66,9 @@ struct KeypadView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemBackground))
         }
+        .onAppear {
+            DTMFTonePlayer.warmUp()
+        }
     }
 
     private func triggerCall() {

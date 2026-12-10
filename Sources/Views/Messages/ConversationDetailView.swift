@@ -24,9 +24,9 @@ struct ConversationDetailView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 3) {
-                            // 为顶部独立悬浮 58pt 头像 + 30pt 名字液态玻璃胶囊留出呼吸空间，上滑时气泡从后方渐隐滑过
+                            // 顶部悬浮头像+胶囊底缘位于 y≈146pt（安全区 106pt 下方仅需 42pt 留白）
                             Color.clear
-                                .frame(height: 82)
+                                .frame(height: 44)
 
                             // 顶部短信渠道说明（与 iOS 27 信息风格一致）
                             VStack(spacing: 3) {
@@ -116,9 +116,17 @@ struct ConversationDetailView: View {
                     .safeAreaInset(edge: .bottom) {
                         liquidGlassComposerBar(conversation: conversation)
                     }
-                    // 严格复刻 iOS 27 原生信息对话页顶栏：独立 58pt 同步头像 + 下方微叠 30pt 纯原生液态玻璃「联系人 ›」胶囊
+                    // 严格对齐 iPhone 18 Pro 原生信息对话页顶栏实测坐标：
+                    // 用撑满顶部的容器 + .ignoresSafeArea(edges: .top) 锚定到屏幕 y=0，再下移 statusBarTopInset（~62pt），
+                    // 确保 58pt 头像顶缘与左上角返回键顶缘完全齐平，且不遮挡左右按钮及列表触摸！
                     .overlay(alignment: .top) {
-                        floatingContactHeader(for: conversation)
+                        VStack(spacing: 0) {
+                            floatingContactHeader(for: conversation)
+                                .padding(.top, Self.statusBarTopInset)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .ignoresSafeArea(edges: .top)
                     }
                     .onChange(of: conversation.messages.count) { _, _ in
                         if let lastID = conversation.messages.last?.id {
@@ -158,13 +166,21 @@ struct ConversationDetailView: View {
         }
     }
 
+    /// 读取当前窗口真实状态栏安全区高度（iPhone 18 Pro = 62pt），确保头像顶缘与左上角返回键完全齐平
+    private static var statusBarTopInset: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first
+        let top = keyWindow?.safeAreaInsets.top ?? 59
+        return max(top, 44)
+    }
+
     @ViewBuilder
     private func floatingContactHeader(for conversation: SMSConversation) -> some View {
         let matchedContact = store.contact(matching: conversation.phoneNumber)
         Button {
             selectedContactForDetail = store.resolveContact(for: conversation)
         } label: {
-            VStack(spacing: -5) {
+            VStack(spacing: -4) {
                 Group {
                     if let matchedContact {
                         ContactAvatarView(contact: matchedContact, size: 58)
@@ -190,13 +206,12 @@ struct ConversationDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 13)
-                .frame(height: 30)
+                .frame(height: 28)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .zIndex(2)
             }
         }
         .buttonStyle(.plain)
-        .padding(.top, 2)
     }
 
     /// 模拟原生信息 App 滑到顶/底时气泡之间的连锁弹簧压缩与回弹

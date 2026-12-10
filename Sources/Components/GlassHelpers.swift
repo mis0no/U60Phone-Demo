@@ -1,6 +1,6 @@
 import SwiftUI
 import UIKit
-import AudioToolbox
+import AVFoundation
 
 enum Haptics {
     @MainActor private static let lightGen: UIImpactFeedbackGenerator = {
@@ -58,29 +58,109 @@ enum Haptics {
     }
 }
 
-enum DTMFTonePlayer {
-    private static let audioQueue = DispatchQueue(label: "com.u60phone.dtmf", qos: .userInteractive)
+/// 零延迟短促有力 DTMF 合成播放引擎（预热 AVAudioEngine + 内存预渲染标准 ITU-T Q.23 双频音频缓冲）：
+/// - 绕过 AudioServicesPlaySystemSound 的 mediaserverd XPC 延迟与绵软长尾音；
+/// - 115ms 利落时长（2.5ms 干脆起音 + 16ms 利落收尾），连按即时打断重播无拖泥带水；
+/// - 非通话状态下使用 .ambient 类别，严格遵循 iPhone 静音键且不打断背景音乐。
+final class DTMFTonePlayer {
+    static let shared = DTMFTonePlayer()
+
+    private let audioQueue = DispatchQueue(label: "com.echo.dtmf.engine", qos: .userInteractive)
+    private let sampleRate: Double = 44100.0
+    private let format: AVAudioFormat
+    private let engine = AVAudioEngine()
+    private let playerNode = AVAudioPlayerNode()
+    private var buffers: [String: AVAudioPCMBuffer] = [:]
+    private var isEngineConfigured = false
+
+    private static let tonePairs: [String: (Double, Double)] = [
+        "1": (697, 1209), "2": (697, 1336), "3": (697, 1477),
+        "4": (770, 1209), "5": (770, 1336), "6": (770, 1477),
+        "7": (852, 1209), "8": (852, 1336), "9": (852, 1477),
+        "*": (941, 1209), "0": (941, 1336), "#": (941, 1477)
+    ]
+
+    private init() {
+        self.format = AVAudioFormat(standardFormatWithSampleRate: 44100.0, channels: 1)!
+        prebuildBuffers()
+    }
+
+    static func warmUp() {
+        shared.audioQueue.async {
+            shared.ensureEngineRunning()
+        }
+    }
 
     static func play(for key: String) {
-        let soundID: SystemSoundID
-        switch key {
-        case "0": soundID = 1200
-        case "1": soundID = 1201
-        case "2": soundID = 1202
-        case "3": soundID = 1203
-        case "4": soundID = 1204
-        case "5": soundID = 1205
-        case "6": soundID = 1206
-        case "7": soundID = 1207
-        case "8": soundID = 1208
-        case "9": soundID = 1209
-        case "*": soundID = 1210
-        case "#": soundID = 1211
-        default: soundID = 1104
+        shared.audioQueue.async {
+            shared.playSync(for: key)
         }
-        // 异步触发系统 DTMF 音效，避免主线程 120Hz 渲染被 AudioToolbox 同步阻塞
-        audioQueue.async {
-            AudioServicesPlaySystemSound(soundID)
+    }
+
+    private func prebuildBuffers() {
+        let duration: Double = 0.115          // 115ms 短促干脆
+        let attackTime: Double = 0.0025       // 2.5ms 极速起音，零延迟爆发感
+        let releaseTime: Double = 0.016       // 16ms 利落收尾，无破音无拖尾
+        let amplitude: Float = 0.42           // 饱满清晰，还原系统电话拨号音量
+
+        let frameCount = AVAudioFrameCount(sampleRate * duration)
+        let attackFrames = Int(sampleRate * attackTime)
+        let releaseFrames = Int(sampleRate * releaseTime)
+        let totalFrames = Int(frameCount)
+
+        for (key, pair) in Self.tonePairs {
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else { continue }
+            buffer.frameLength = frameCount
+            guard let channel = buffer.floatChannelData?[0] else { continue }
+
+            let w1 = 2.0 * Double.pi * pair.0 / sampleRate
+            let w2 = 2.0 * Double.pi * pair.1 / sampleRate
+
+            for i in 0..<totalFrames {
+                let env: Float
+                if i < attackFrames {
+                    env = Float(i) / Float(max(attackFrames, 1))
+                } else if i >= totalFrames - releaseFrames {
+                    env = Float(totalFrames - i) / Float(max(releaseFrames, 1))
+                } else {
+                    env = 1.0
+                }
+                let sample = Float(sin(w1 * Double(i)) + sin(w2 * Double(i))) * 0.5 * amplitude * env
+                channel[i] = sample
+            }
+            buffers[key] = buffer
+        }
+    }
+
+    private func ensureEngineRunning() {
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playAndRecord {
+            try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
+        }
+
+        if !isEngineConfigured {
+            engine.attach(playerNode)
+            engine.connect(playerNode, to: engine.mainMixerNode, format: format)
+            engine.mainMixerNode.outputVolume = 1.0
+            engine.prepare()
+            isEngineConfigured = true
+        }
+
+        if !engine.isRunning {
+            try? engine.start()
+        }
+        if !playerNode.isPlaying {
+            playerNode.play()
+        }
+    }
+
+    private func playSync(for key: String) {
+        guard let buffer = buffers[key] else { return }
+        ensureEngineRunning()
+        playerNode.scheduleBuffer(buffer, at: nil, options: .interrupts, completionHandler: nil)
+        if !playerNode.isPlaying {
+            playerNode.play()
         }
     }
 }
