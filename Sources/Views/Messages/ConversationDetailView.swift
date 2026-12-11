@@ -24,9 +24,9 @@ struct ConversationDetailView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 3) {
-                            // 顶部悬浮头像+胶囊底缘位于 y≈146pt（安全区 106pt 下方仅需 42pt 留白）
+                            // 顶部悬浮 60pt 头像 + 32pt 胶囊底缘位于 y≈149pt（安全区 106pt 下方留 48pt 呼吸空间）
                             Color.clear
-                                .frame(height: 44)
+                                .frame(height: 48)
 
                             // 顶部短信渠道说明（与 iOS 27 信息风格一致）
                             VStack(spacing: 3) {
@@ -166,35 +166,37 @@ struct ConversationDetailView: View {
         Button {
             selectedContactForDetail = store.resolveContact(for: conversation)
         } label: {
-            VStack(spacing: -4) {
+            // 严格按 iPhone 18 Pro 原生实测：60pt 头像叠在 32pt 液态玻璃胶囊上方（zIndex 2 > 1），向下压叠 5pt
+            VStack(spacing: -5) {
                 Group {
                     if let matchedContact {
-                        ContactAvatarView(contact: matchedContact, size: 58)
+                        ContactAvatarView(contact: matchedContact, size: 60)
                     } else if conversation.isServiceSender {
                         ContactAvatarView(
                             initials: conversation.avatarInitials,
                             symbol: conversation.avatarSymbol,
-                            size: 58
+                            size: 60
                         )
                     } else {
-                        ContactAvatarView(initials: "", size: 58, isUnknownCaller: true)
+                        ContactAvatarView(initials: "", size: 60, isUnknownCaller: true)
                     }
                 }
-                .zIndex(1)
+                .zIndex(2)
 
                 HStack(spacing: 4) {
                     Text(conversation.senderName)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 13)
-                .frame(height: 28)
+                .padding(.top, 2)
+                .padding(.horizontal, 14)
+                .frame(height: 32)
                 .glassEffect(.regular.interactive(), in: .capsule)
-                .zIndex(2)
+                .zIndex(1)
             }
         }
         .buttonStyle(.plain)
