@@ -13,13 +13,24 @@ struct ContactsView: View {
 
     private static let allContactsFilterID = "all"
 
-    @State private var selectedContactID: UUID?
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var navPath: [UUID] = []
     @State private var selectedFilterID: String = ContactsView.allContactsFilterID
     @State private var cachedGroupedContacts: [(String, [PhoneContact])] = []
     @State private var showingNewContactSheet: Bool = false
     @State private var sharePayload: SharePayload?
     @State private var pendingDeleteContact: PhoneContact?
+
+    private var isSplitMode: Bool {
+        horizontalSizeClass == .regular
+    }
+
+    private var activeSplitContactID: UUID? {
+        if let id = store.selectedContactID,
+           cachedGroupedContacts.contains(where: { $0.1.contains { $0.id == id } }) {
+            return id
+        }
+        return firstAvailableContactID
+    }
 
     /// 真实系统账户容器列表（iCloud / Gmail / Exchange / 我的 iPhone）
     private var containerFilters: [ContactListFilter] {
@@ -73,73 +84,196 @@ struct ContactsView: View {
                 return lhs.0 < rhs.0
             }
 
-        if horizontalSizeClass == .regular {
-            let stillExists = selectedContactID.map { id in
+        if isSplitMode {
+            let stillExists = store.selectedContactID.map { id in
                 cachedGroupedContacts.contains { $0.1.contains { $0.id == id } }
             } ?? false
             if !stillExists {
-                selectedContactID = firstAvailableContactID
+                store.selectedContactID = firstAvailableContactID
             }
         }
     }
 
     var body: some View {
-        // 单一原生 NavigationSplitView + 原生 List(selection:)：
-        // - 折叠态 / 直板机自动收拢为原生单栏推栈（保留完整系统点击高亮与右滑返回）
-        // - iPhone Duo 展开态精确按屏幕物理折痕 50% / 50% 均分双栏（对齐 Apple 官方实测 513/1024）并渲染圆角系统蓝选中胶囊！
-        GeometryReader { splitGeo in
-            let fullScreenWidth = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
-            let hingeWidth = max(290, floor(fullScreenWidth * 0.5))
-            let activeDetailContactID = selectedContactID ?? (horizontalSizeClass == .regular ? firstAvailableContactID : nil)
+        Group {
+            if isSplitMode {
+                // iPhone Duo 展开态：严格平行 50% / 50% 物理折痕双栏（对齐官方实测 513/1024，永不塌缩为子页面）
+                GeometryReader { splitGeo in
+                    let fullW = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
+                    let leftPaneW = max(250, floor(fullW * 0.5) - splitGeo.safeAreaInsets.leading)
 
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(selection: $selectedContactID) {
-                if cachedGroupedContacts.isEmpty {
-                    ContentUnavailableView(
-                        "暂无联系人",
-                        systemImage: "person.2.slash",
-                        description: Text("当前筛选列表中没有包含电话号码的联系人。")
-                    )
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                }
+                    HStack(spacing: 0) {
+                        NavigationStack {
+                            contactsListContent
+                        }
+                        .frame(width: leftPaneW)
+                        .frame(maxHeight: .infinity)
 
-                ForEach(cachedGroupedContacts, id: \.0) { letter, items in
-                    Section {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, contact in
-                            let isLast = index == items.count - 1
-                            let isSplitSelected = (horizontalSizeClass == .regular && activeDetailContactID == contact.id)
-                            NavigationLink(value: contact.id) {
-                                HStack(spacing: 18) {
-                                    ContactAvatarView(contact: contact, size: 45)
-                                    Text(contact.name)
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(isSplitSelected ? Color.white : Color.primary)
-                                        .lineLimit(1)
-                                        .alignmentGuide(.listRowSeparatorLeading) { dimensions in
-                                            dimensions[.leading]
-                                        }
-                                    Spacer()
-                                }
-                                .padding(.leading, 20)
-                                .padding(.trailing, 28)
-                                .padding(.vertical, 10)
-                                .background {
-                                    if isSplitSelected {
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            .fill(Color.blue)
-                                            .padding(.leading, 10)
-                                            .padding(.trailing, 24)
-                                            .padding(.vertical, 2)
-                                    }
-                                }
+                        Rectangle()
+                            .fill(Color(uiColor: .separator).opacity(0.45))
+                            .frame(width: 0.5)
+                            .ignoresSafeArea()
+
+                        NavigationStack {
+                            if let activeID = activeSplitContactID {
+                                ContactDetailView(contactID: activeID)
+                                    .id(activeID)
+                            } else {
+                                ContentUnavailableView(
+                                    "未选择联系人",
+                                    systemImage: "person.crop.circle",
+                                    description: Text("选择左侧任意联系人查看完整名片。")
+                                )
                             }
-                            .navigationLinkIndicatorVisibility(.hidden)
-                            .tag(contact.id)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(horizontalSizeClass == .regular ? Color.clear : nil)
-                            .listRowSeparator((index == 0 && !isSplitSelected) ? .visible : .hidden, edges: .top)
-                            .listRowSeparator((isLast || isSplitSelected) ? .hidden : .visible, edges: .bottom)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            } else {
+                // 直板机 iPhone 18 Pro 与 iPhone Duo 折叠态：100% 保持 v1.4.9 成熟单栏 NavigationStack
+                NavigationStack(path: $navPath) {
+                    contactsListContent
+                        .navigationDestination(for: UUID.self) { contactID in
+                            ContactDetailView(contactID: contactID)
+                        }
+                }
+            }
+        }
+        .onAppear {
+            if cachedGroupedContacts.isEmpty {
+                rebuildGroupedContacts()
+            }
+            if isSplitMode && store.selectedContactID == nil {
+                store.selectedContactID = firstAvailableContactID
+            }
+        }
+        .onChange(of: navPath) { _, newPath in
+            if let lastID = newPath.last {
+                store.selectedContactID = lastID
+            }
+        }
+        .onChange(of: store.contactsRevision) { _, _ in
+            if selectedFilterID != Self.allContactsFilterID && activeFilter == nil {
+                selectedFilterID = Self.allContactsFilterID
+            }
+            rebuildGroupedContacts()
+        }
+        .onChange(of: selectedFilterID) { _, _ in
+            rebuildGroupedContacts()
+        }
+        .sheet(isPresented: $showingNewContactSheet) {
+            SystemNewContactSheet { created in
+                showingNewContactSheet = false
+                if let created {
+                    store.addContact(created)
+                    Task {
+                        await store.syncSystemContacts()
+                    }
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(item: $sharePayload) { payload in
+            NativeShareSheet(items: payload.items)
+                .presentationDetents([.medium, .large])
+        }
+        .confirmationDialog(
+            "从系统通讯录删除「\(pendingDeleteContact?.name ?? "")」？",
+            isPresented: Binding(
+                get: { pendingDeleteContact != nil },
+                set: { if !$0 { pendingDeleteContact = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("删除联系人", role: .destructive) {
+                if let target = pendingDeleteContact {
+                    if store.selectedContactID == target.id {
+                        store.selectedContactID = nil
+                    }
+                    navPath.removeAll { $0 == target.id }
+                    store.deleteContact(target.id)
+                }
+                pendingDeleteContact = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingDeleteContact = nil
+            }
+        } message: {
+            Text("此操作会同步删除 iPhone 系统通讯录中的对应联系人。")
+        }
+    }
+
+    private var contactsListContent: some View {
+        List {
+            if cachedGroupedContacts.isEmpty {
+                ContentUnavailableView(
+                    "暂无联系人",
+                    systemImage: "person.2.slash",
+                    description: Text("当前筛选列表中没有包含电话号码的联系人。")
+                )
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
+
+            ForEach(cachedGroupedContacts, id: \.0) { letter, items in
+                Section {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, contact in
+                        let isLast = index == items.count - 1
+                        let isSplitSelected = isSplitMode && activeSplitContactID == contact.id
+                        Group {
+                            if isSplitMode {
+                                Button {
+                                    store.selectedContactID = contact.id
+                                } label: {
+                                    HStack(spacing: 18) {
+                                        ContactAvatarView(contact: contact, size: 45)
+                                        Text(contact.name)
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(isSplitSelected ? Color.white : Color.primary)
+                                            .lineLimit(1)
+                                            .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+                                                dimensions[.leading]
+                                            }
+                                        Spacer()
+                                    }
+                                    .padding(.leading, 20)
+                                    .padding(.trailing, 28)
+                                    .padding(.vertical, 10)
+                                    .background {
+                                        if isSplitSelected {
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .fill(Color.blue)
+                                                .padding(.leading, 10)
+                                                .padding(.trailing, 24)
+                                                .padding(.vertical, 2)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                NavigationLink(value: contact.id) {
+                                    HStack(spacing: 18) {
+                                        ContactAvatarView(contact: contact, size: 45)
+                                        Text(contact.name)
+                                            .font(.body.weight(.medium))
+                                            .lineLimit(1)
+                                            .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+                                                dimensions[.leading]
+                                            }
+                                        Spacer()
+                                    }
+                                    .padding(.leading, 20)
+                                    .padding(.trailing, 28)
+                                    .padding(.vertical, 10)
+                                }
+                                .navigationLinkIndicatorVisibility(.hidden)
+                            }
+                        }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(isSplitMode ? Color.clear : nil)
+                        .listRowSeparator((index == 0 && !isSplitSelected) ? .visible : .hidden, edges: .top)
+                        .listRowSeparator((isLast || isSplitSelected) ? .hidden : .visible, edges: .bottom)
                             .contextMenu {
                                 Section {
                                     Button {
@@ -217,17 +351,12 @@ struct ContactsView: View {
                     .sectionIndexLabel(Text(letter))
                 }
             }
-            .listStyle(.plain)
-            .navigationSplitViewColumnWidth(
-                min: max(280, hingeWidth - 8),
-                ideal: hingeWidth,
-                max: max(320, hingeWidth + 8)
-            )
-            .listSectionIndexVisibility(.visible)
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-            .navigationTitle(navigationTitleText)
-            .navigationBarTitleDisplayMode(.inline)
+        .listStyle(.plain)
+        .listSectionIndexVisibility(.visible)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .navigationTitle(navigationTitleText)
+        .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
@@ -289,85 +418,6 @@ struct ContactsView: View {
                     }
                 }
             }
-        } detail: {
-            if let activeID = selectedContactID ?? (horizontalSizeClass == .regular ? firstAvailableContactID : nil) {
-                ContactDetailView(contactID: activeID)
-                    .id(activeID)
-            } else {
-                ContentUnavailableView(
-                    "未选择联系人",
-                    systemImage: "person.crop.circle",
-                    description: Text("选择左侧任意联系人查看完整名片。")
-                )
-            }
-        }
-        .navigationSplitViewStyle(.balanced)
-        .onAppear {
-            if cachedGroupedContacts.isEmpty {
-                rebuildGroupedContacts()
-            }
-            if horizontalSizeClass == .regular && selectedContactID == nil {
-                selectedContactID = firstAvailableContactID
-            }
-        }
-        .onChange(of: horizontalSizeClass) { _, newClass in
-            if newClass == .regular && selectedContactID == nil {
-                var tx = Transaction()
-                tx.disablesAnimations = true
-                withTransaction(tx) {
-                    selectedContactID = firstAvailableContactID
-                }
-            }
-        }
-        }
-        .onChange(of: store.contactsRevision) { _, _ in
-            if selectedFilterID != Self.allContactsFilterID && activeFilter == nil {
-                selectedFilterID = Self.allContactsFilterID
-            }
-            rebuildGroupedContacts()
-        }
-        .onChange(of: selectedFilterID) { _, _ in
-            rebuildGroupedContacts()
-        }
-        .sheet(isPresented: $showingNewContactSheet) {
-            SystemNewContactSheet { created in
-                showingNewContactSheet = false
-                if let created {
-                    store.addContact(created)
-                    Task {
-                        await store.syncSystemContacts()
-                    }
-                }
-            }
-            .ignoresSafeArea()
-        }
-        .sheet(item: $sharePayload) { payload in
-            NativeShareSheet(items: payload.items)
-                .presentationDetents([.medium, .large])
-        }
-        .confirmationDialog(
-            "从系统通讯录删除「\(pendingDeleteContact?.name ?? "")」？",
-            isPresented: Binding(
-                get: { pendingDeleteContact != nil },
-                set: { if !$0 { pendingDeleteContact = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("删除联系人", role: .destructive) {
-                if let target = pendingDeleteContact {
-                    if selectedContactID == target.id {
-                        selectedContactID = nil
-                    }
-                    store.deleteContact(target.id)
-                }
-                pendingDeleteContact = nil
-            }
-            Button("取消", role: .cancel) {
-                pendingDeleteContact = nil
-            }
-        } message: {
-            Text("此操作会同步删除 iPhone 系统通讯录中的对应联系人。")
-        }
     }
 
     private func composeEmail(for contact: PhoneContact) {

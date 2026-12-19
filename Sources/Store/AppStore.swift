@@ -15,6 +15,10 @@ struct ComposeMessageRequest: Identifiable, Equatable {
 final class AppStore {
     var selectedTab: AppTab = .calls
     var searchText: String = ""
+    // 跨折叠/展开共享的分栏选中态（TabView 随 horizontalSizeClass 重建时无损保持当前浏览项）
+    var selectedCallRecordID: UUID?
+    var selectedConversationID: UUID?
+    var selectedContactID: UUID?
 
     var contacts: [PhoneContact] = MockData.contacts()
     var systemContactFilters: [ContactListFilter] = []

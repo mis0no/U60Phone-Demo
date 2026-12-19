@@ -39,8 +39,9 @@ struct MainTabView: View {
                 }
             }
             .tabViewSearchActivation(.searchTabSelection)
-            // 使用系统 .automatic 保持折叠/展开切换全过程 Tab 栏形态恒定，杜绝开合时角标红点脱轨飞出
             .tabBarMinimizeBehavior(.automatic)
+            // 折叠/展开切换 horizontalSizeClass 时以新几何重建 TabView，彻底杜绝 iOS 27 右侧竖排 UITabBar 的 _UIBadgeView 角标红点脱轨飞出（选中 Tab 与各栏选中项均由 AppStore 无损保持）
+            .id(horizontalSizeClass)
             .onChange(of: store.selectedTab) { oldTab, newTab in
                 if newTab == .search {
                     if oldTab != .search {

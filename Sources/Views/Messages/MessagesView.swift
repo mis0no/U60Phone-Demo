@@ -11,23 +11,23 @@ enum MessageFilterMode: String, CaseIterable {
 struct MessagesView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var selectedConversationID: UUID?
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var navPath: [UUID] = []
     @State private var filterMode: MessageFilterMode = .all
     @State private var showingNewMessageSheet = false
     @State private var isSelecting = false
     @State private var selectedIDs: Set<UUID> = []
     @State private var showingBatchDeleteConfirm = false
 
-    private var activeDetailConversationID: UUID? {
-        if let id = selectedConversationID,
+    private var isSplitMode: Bool {
+        horizontalSizeClass == .regular
+    }
+
+    private var activeSplitConversationID: UUID? {
+        if let id = store.selectedConversationID,
            store.conversations.contains(where: { $0.id == id }) {
             return id
         }
-        if horizontalSizeClass == .regular {
-            return store.conversations.first?.id
-        }
-        return nil
+        return store.conversations.first?.id
     }
 
     private var pinnedConversations: [SMSConversation] {
@@ -53,278 +53,309 @@ struct MessagesView: View {
     }
 
     var body: some View {
-        // 单一原生 NavigationSplitView + 原生 List(selection:)：
-        // - 彻底移除 if/else 双树切换与手动 tabBarVisibility，开合屏幕时 TabView 与角标红点 100% 稳定无错位；
-        // - 严格对齐 Apple iPhone Duo 信息规范：展开态左栏 36.5% + 圆角系统蓝选中胶囊，折叠态自动单栏推栈。
-        GeometryReader { splitGeo in
-            let fullScreenWidth = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
-            let sidebarWidth = max(270, min(365, floor(fullScreenWidth * 0.365)))
+        Group {
+            if isSplitMode {
+                // iPhone Duo 展开态：严格平行双栏（左 36.5% 会话列表 + 右 63.5% 实时对话窗，永不塌缩为子页面）
+                GeometryReader { splitGeo in
+                    let fullW = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
+                    let leftPaneW = max(265, min(365, floor(fullW * 0.365))) - splitGeo.safeAreaInsets.leading
 
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(selection: isSelecting ? .constant(nil as UUID?) : $selectedConversationID) {
-                // 最新验证码极速识别卡片（多选模式下隐藏保持列表整洁）
-                if !isSelecting, let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
-                    Section {
-                        otpBannerCard(sender: otp.sender, code: otp.code, date: otp.date, conversationID: otp.conversationID)
-                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                    }
-                }
+                    HStack(spacing: 0) {
+                        NavigationStack {
+                            messagesListContent
+                        }
+                        .frame(width: max(250, leftPaneW))
+                        .frame(maxHeight: .infinity)
 
-                // iOS 信息原生 3 列置顶对话网格
-                if !pinnedConversations.isEmpty {
-                    Section {
-                        pinnedGrid
-                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                    }
-                }
+                        Rectangle()
+                            .fill(Color(uiColor: .separator).opacity(0.45))
+                            .frame(width: 0.5)
+                            .ignoresSafeArea()
 
-                Section {
-                    if listConversations.isEmpty {
-                        ContentUnavailableView(
-                            filterMode == .unread ? "无未读信息" : "暂无信息",
-                            systemImage: "message.fill",
-                            description: Text("所有发往家中联通卡的短信都会通过 APNs 实时推送到这里。")
-                        )
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                    } else {
-                        ForEach(listConversations) { conv in
-                            let matchedContact = store.contact(matching: conv.phoneNumber)
-                            let isMultiSelected = isSelecting && selectedIDs.contains(conv.id)
-                            let isSplitSelected = (horizontalSizeClass == .regular && !isSelecting && activeDetailConversationID == conv.id)
-
-                            Group {
-                                if isSelecting {
-                                    Button {
-                                        toggleSelection(conv.id)
-                                    } label: {
-                                        ConversationRow(
-                                            conversation: conv,
-                                            matchedContact: matchedContact,
-                                            isSelecting: true,
-                                            isSelected: isMultiSelected,
-                                            isSplitSelected: false
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                } else {
-                                    NavigationLink(value: conv.id) {
-                                        ConversationRow(
-                                            conversation: conv,
-                                            matchedContact: matchedContact,
-                                            isSelecting: false,
-                                            isSelected: false,
-                                            isSplitSelected: isSplitSelected
-                                        )
-                                    }
-                                    .navigationLinkIndicatorVisibility(.hidden)
-                                    .contextMenu {
-                                        conversationContextMenu(for: conv)
-                                    } preview: {
-                                        PureChatBubblePreview(conversation: conv)
-                                            .frame(width: 344, height: 370)
-                                    }
-                                }
-                            }
-                            .tag(conv.id)
-                            .listRowInsets(EdgeInsets())
-                            .listRowSeparator(isSplitSelected ? .hidden : .visible)
-                            .listRowBackground(
-                                isMultiSelected
-                                    ? Color(uiColor: .secondarySystemFill)
-                                    : (horizontalSizeClass == .regular ? Color.clear : nil)
-                            )
-                            // 左侧滑出系统蓝「标为已读/未读」（多选模式下禁用侧滑）
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                if !isSelecting {
-                                    Button {
-                                        store.toggleUnreadConversation(conv.id)
-                                    } label: {
-                                        Label(
-                                            conv.unreadCount > 0 ? "标为已读" : "标为未读",
-                                            systemImage: conv.unreadCount > 0 ? "message.fill" : "message.badge.filled.fill"
-                                        )
-                                    }
-                                    .tint(.blue)
-                                }
-                            }
-                            // 右侧滑出靛紫「免打扰」+ 红色「删除」
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                if !isSelecting {
-                                    Button(role: .destructive) {
-                                        store.deleteConversation(conv.id)
-                                    } label: {
-                                        Label("删除", systemImage: "trash.fill")
-                                    }
-
-                                    Button {
-                                        store.toggleMuteConversation(conv.id)
-                                    } label: {
-                                        Label(
-                                            conv.isMuted ? "显示提醒" : "隐藏提醒",
-                                            systemImage: conv.isMuted ? "bell.fill" : "bell.slash.fill"
-                                        )
-                                    }
-                                    .tint(.indigo)
-                                }
+                        NavigationStack {
+                            if let activeID = activeSplitConversationID {
+                                ConversationDetailView(conversationID: activeID)
+                                    .id(activeID)
+                            } else {
+                                ContentUnavailableView(
+                                    "未选择对话",
+                                    systemImage: "message.fill",
+                                    description: Text("从左侧列表选择任意会话开始查看或回复短信。")
+                                )
                             }
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-            }
-            .listStyle(.plain)
-            .navigationSplitViewColumnWidth(
-                min: max(250, sidebarWidth - 12),
-                ideal: sidebarWidth,
-                max: max(290, sidebarWidth + 12)
-            )
-            .navigationLinkIndicatorVisibility(.hidden)
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-            .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
-            .navigationBarTitleDisplayMode(.large)
-            .safeAreaInset(edge: .bottom) {
-                if isSelecting {
-                    selectionBottomBar
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                // 直板机 iPhone 18 Pro 与 iPhone Duo 折叠态：完整保留 v1.4.9 成熟单栏 NavigationStack（置顶头像点击/长按、点按高亮、侧滑、多选零回退）
+                NavigationStack(path: $navPath) {
+                    messagesListContent
+                        .navigationDestination(for: UUID.self) { conversationID in
+                            ConversationDetailView(conversationID: conversationID)
+                        }
                 }
             }
-            .onAppear {
-                if horizontalSizeClass == .regular && selectedConversationID == nil {
-                    selectedConversationID = store.conversations.first?.id
-                }
-                if let pendingID = store.pendingConversationIDToOpen {
-                    store.pendingConversationIDToOpen = nil
-                    if isSelecting { exitSelectionMode() }
-                    filterMode = .all
-                    openConversation(pendingID)
-                }
+        }
+        .onAppear {
+            if isSplitMode && store.selectedConversationID == nil {
+                store.selectedConversationID = store.conversations.first?.id
             }
-            .onChange(of: store.pendingConversationIDToOpen) { _, pendingID in
-                guard let pendingID else { return }
+            if let pendingID = store.pendingConversationIDToOpen {
                 store.pendingConversationIDToOpen = nil
                 if isSelecting { exitSelectionMode() }
                 filterMode = .all
                 openConversation(pendingID)
             }
-            .onChange(of: selectedConversationID) { oldID, activeID in
-                // 仅当用户主动切换会话时才立即清除未读红点；展开屏幕从 nil 自动填充默认预览时绝不在开合帧内改动 TabView .badge！
-                guard let activeID, oldID != nil || horizontalSizeClass == .compact else { return }
-                store.markConversationRead(activeID)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if isSelecting {
-                        // 严格复刻系统原生多选模式左上角蓝色圆形 ✓ 完成按钮
-                        Button {
-                            exitSelectionMode()
-                        } label: {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .tint(.blue)
-                        .accessibilityLabel("完成")
-                    } else {
-                        Menu {
-                            Section {
-                                Button {
-                                    enterSelectionMode()
-                                } label: {
-                                    Label("选择", systemImage: "checkmark.circle")
-                                }
-                            }
-
-                            Section("筛选信息") {
-                                ForEach(MessageFilterMode.allCases, id: \.self) { mode in
-                                    Button {
-                                        withAnimation { filterMode = mode }
-                                    } label: {
-                                        if filterMode == mode {
-                                            Label(mode.rawValue, systemImage: "checkmark")
-                                        } else {
-                                            Text(mode.rawValue)
-                                        }
-                                    }
-                                }
-                            }
-
-                            Section("网关调试") {
-                                Button {
-                                    store.simulateIncomingOTPSMS()
-                                } label: {
-                                    Label("模拟收到新验证码", systemImage: "key.fill")
-                                }
-                                Button {
-                                    store.showingDeviceSheet = true
-                                } label: {
-                                    Label("查看 U60 Pro 短信网关", systemImage: "antenna.radiowaves.left.and.right")
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "line.3.horizontal.decrease")
-                                .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
-                        }
-                    }
-                }
-
-                if !isSelecting {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            showingNewMessageSheet = true
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                                .offset(y: -1)
-                        }
-                    }
-                }
-            }
-            .confirmationDialog(
-                "删除选中的 \(selectedIDs.count) 个对话？",
-                isPresented: $showingBatchDeleteConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("删除", role: .destructive) {
-                    if let active = selectedConversationID, selectedIDs.contains(active) {
-                        selectedConversationID = nil
-                    }
-                    store.deleteConversations(selectedIDs)
-                    exitSelectionMode()
-                }
-                Button("取消", role: .cancel) {}
-            }
-        } detail: {
-            if let activeID = activeDetailConversationID {
-                ConversationDetailView(conversationID: activeID)
-                    .id(activeID)
-            } else {
-                ContentUnavailableView(
-                    "未选择对话",
-                    systemImage: "message.fill",
-                    description: Text("从左侧列表选择任意会话开始查看或回复短信。")
-                )
-            }
         }
-        .navigationSplitViewStyle(.balanced)
-        .onChange(of: horizontalSizeClass) { _, newClass in
-            if newClass == .regular && selectedConversationID == nil {
-                var tx = Transaction()
-                tx.disablesAnimations = true
-                withTransaction(tx) {
-                    selectedConversationID = store.conversations.first?.id
-                }
-            }
+        .onChange(of: store.pendingConversationIDToOpen) { _, pendingID in
+            guard let pendingID else { return }
+            store.pendingConversationIDToOpen = nil
+            if isSelecting { exitSelectionMode() }
+            filterMode = .all
+            openConversation(pendingID)
         }
+        .onChange(of: navPath) { _, newPath in
+            if let lastID = newPath.last {
+                store.selectedConversationID = lastID
+            }
         }
         .sheet(isPresented: $showingNewMessageSheet) {
             NewMessageSheet { openedID in
                 openConversation(openedID)
             }
+        }
+    }
+
+    private var messagesListContent: some View {
+        List {
+            // 最新验证码极速识别卡片（多选模式下隐藏保持列表整洁）
+            if !isSelecting, let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
+                Section {
+                    otpBannerCard(sender: otp.sender, code: otp.code, date: otp.date, conversationID: otp.conversationID)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+            }
+
+            // iOS 信息原生 3 列置顶对话网格（无 List(selection:) 干扰，点击直接进入对话、长按弹出纯净预览窗）
+            if !pinnedConversations.isEmpty {
+                Section {
+                    pinnedGrid
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+            }
+
+            Section {
+                if listConversations.isEmpty {
+                    ContentUnavailableView(
+                        filterMode == .unread ? "无未读信息" : "暂无信息",
+                        systemImage: "message.fill",
+                        description: Text("所有发往家中联通卡的短信都会通过 APNs 实时推送到这里。")
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                } else {
+                    ForEach(listConversations) { conv in
+                        let matchedContact = store.contact(matching: conv.phoneNumber)
+                        let isMultiSelected = isSelecting && selectedIDs.contains(conv.id)
+                        let isNavHighlighted = !isSplitMode && !isSelecting && navPath.last == conv.id
+                        let isSplitSelected = isSplitMode && !isSelecting && activeSplitConversationID == conv.id
+
+                        Group {
+                            if isSelecting {
+                                Button {
+                                    toggleSelection(conv.id)
+                                } label: {
+                                    ConversationRow(
+                                        conversation: conv,
+                                        matchedContact: matchedContact,
+                                        isSelecting: true,
+                                        isSelected: isMultiSelected,
+                                        isSplitSelected: false
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            } else if isSplitMode {
+                                Button {
+                                    openConversation(conv.id)
+                                } label: {
+                                    ConversationRow(
+                                        conversation: conv,
+                                        matchedContact: matchedContact,
+                                        isSelecting: false,
+                                        isSelected: false,
+                                        isSplitSelected: isSplitSelected
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    conversationContextMenu(for: conv)
+                                } preview: {
+                                    PureChatBubblePreview(conversation: conv)
+                                        .frame(width: 344, height: 370)
+                                }
+                            } else {
+                                NavigationLink(value: conv.id) {
+                                    ConversationRow(
+                                        conversation: conv,
+                                        matchedContact: matchedContact,
+                                        isSelecting: false,
+                                        isSelected: false,
+                                        isSplitSelected: false
+                                    )
+                                }
+                                .navigationLinkIndicatorVisibility(.hidden)
+                                .contextMenu {
+                                    conversationContextMenu(for: conv)
+                                } preview: {
+                                    PureChatBubblePreview(conversation: conv)
+                                        .frame(width: 344, height: 370)
+                                }
+                            }
+                        }
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(isSplitSelected ? .hidden : .visible)
+                        .listRowBackground(
+                            isMultiSelected
+                                ? Color(uiColor: .secondarySystemFill)
+                                : (isNavHighlighted ? Color(uiColor: .systemFill) : Color.clear)
+                        )
+                        // 左侧滑出系统蓝「标为已读/未读」（多选模式下禁用侧滑）
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            if !isSelecting {
+                                Button {
+                                    store.toggleUnreadConversation(conv.id)
+                                } label: {
+                                    Label(
+                                        conv.unreadCount > 0 ? "标为已读" : "标为未读",
+                                        systemImage: conv.unreadCount > 0 ? "message.fill" : "message.badge.filled.fill"
+                                    )
+                                }
+                                .tint(.blue)
+                            }
+                        }
+                        // 右侧滑出靛紫「免打扰」+ 红色「删除」
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            if !isSelecting {
+                                Button(role: .destructive) {
+                                    store.deleteConversation(conv.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash.fill")
+                                }
+
+                                Button {
+                                    store.toggleMuteConversation(conv.id)
+                                } label: {
+                                    Label(
+                                        conv.isMuted ? "显示提醒" : "隐藏提醒",
+                                        systemImage: conv.isMuted ? "bell.fill" : "bell.slash.fill"
+                                    )
+                                }
+                                .tint(.indigo)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .navigationLinkIndicatorVisibility(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
+        .navigationBarTitleDisplayMode(.large)
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting {
+                selectionBottomBar
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if isSelecting {
+                    // 严格复刻系统原生多选模式左上角蓝色圆形 ✓ 完成按钮
+                    Button {
+                        exitSelectionMode()
+                    } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.blue)
+                    .accessibilityLabel("完成")
+                } else {
+                    Menu {
+                        Section {
+                            Button {
+                                enterSelectionMode()
+                            } label: {
+                                Label("选择", systemImage: "checkmark.circle")
+                            }
+                        }
+
+                        Section("筛选信息") {
+                            ForEach(MessageFilterMode.allCases, id: \.self) { mode in
+                                Button {
+                                    withAnimation { filterMode = mode }
+                                } label: {
+                                    if filterMode == mode {
+                                        Label(mode.rawValue, systemImage: "checkmark")
+                                    } else {
+                                        Text(mode.rawValue)
+                                    }
+                                }
+                            }
+                        }
+
+                        Section("网关调试") {
+                            Button {
+                                store.simulateIncomingOTPSMS()
+                            } label: {
+                                Label("模拟收到新验证码", systemImage: "key.fill")
+                            }
+                            Button {
+                                store.showingDeviceSheet = true
+                            } label: {
+                                Label("查看 U60 Pro 短信网关", systemImage: "antenna.radiowaves.left.and.right")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
+                    }
+                }
+            }
+
+            if !isSelecting {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingNewMessageSheet = true
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                            .offset(y: -1)
+                    }
+                }
+            }
+        }
+        .confirmationDialog(
+            "删除选中的 \(selectedIDs.count) 个对话？",
+            isPresented: $showingBatchDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                if let active = store.selectedConversationID, selectedIDs.contains(active) {
+                    store.selectedConversationID = nil
+                }
+                navPath.removeAll { selectedIDs.contains($0) }
+                store.deleteConversations(selectedIDs)
+                exitSelectionMode()
+            }
+            Button("取消", role: .cancel) {}
         }
     }
 
@@ -441,7 +472,12 @@ struct MessagesView: View {
 
     private func openConversation(_ id: UUID) {
         store.markConversationRead(id)
-        selectedConversationID = id
+        store.selectedConversationID = id
+        if !isSplitMode {
+            if navPath.last != id {
+                navPath = [id]
+            }
+        }
     }
 
     private func otpBannerCard(sender: String, code: String, date: Date, conversationID: UUID) -> some View {
@@ -537,7 +573,7 @@ struct MessagesView: View {
                 .overlay {
                     NativeConversationPeekOverlay(
                         conversation: conv,
-                        isSelected: selectedConversationID == conv.id,
+                        isSelected: isSplitMode ? (activeSplitConversationID == conv.id) : (navPath.last == conv.id),
                         highlightCornerRadius: 18,
                         onTap: { openConversation(conv.id) },
                         onCommitPreview: { openConversation(conv.id) },

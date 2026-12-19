@@ -31,23 +31,23 @@ private struct CallContactSheetTarget: Identifiable {
 struct CallsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var selectedRecordID: UUID?
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var navPath: [UUID] = []
     @State private var filterMode: CallFilterMode = .all
     @State private var isSelecting: Bool = false
     @State private var selectedIDs: Set<UUID> = []
     @State private var addToExistingTarget: CallContactSheetTarget?
     @State private var newContactTarget: CallContactSheetTarget?
 
-    private var activeDetailRecord: CallRecord? {
-        if let id = selectedRecordID,
+    private var isSplitMode: Bool {
+        horizontalSizeClass == .regular
+    }
+
+    private var activeSplitRecord: CallRecord? {
+        if let id = store.selectedCallRecordID,
            let matched = filteredRecords.first(where: { $0.id == id }) {
             return matched
         }
-        if horizontalSizeClass == .regular {
-            return filteredRecords.first
-        }
-        return nil
+        return filteredRecords.first
     }
 
     private var filteredRecords: [CallRecord] {
@@ -66,49 +66,121 @@ struct CallsView: View {
     }
 
     var body: some View {
-        // 单一原生 NavigationSplitView + 原生 List(selection:)：
-        // 严格对齐 Apple iPhone Duo 通话规范：展开态左/右严格 50% / 50% 折痕分栏（对齐官方实测 512/1024）+ 深灰圆角选中胶囊，折叠态单栏推栈。
-        GeometryReader { splitGeo in
-            let fullScreenWidth = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
-            let hingeWidth = max(290, floor(fullScreenWidth * 0.5))
+        Group {
+            if isSplitMode {
+                // iPhone Duo 展开态：严格平行 50% / 50% 物理折痕双栏（对齐官方实测 512/1024，永不塌缩为子页面）
+                GeometryReader { splitGeo in
+                    let fullW = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
+                    let leftPaneW = max(250, floor(fullW * 0.5) - splitGeo.safeAreaInsets.leading)
 
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(selection: isSelecting ? .constant(nil as UUID?) : $selectedRecordID) {
-                Section {
-                    if filteredRecords.isEmpty {
-                        ContentUnavailableView(
-                            emptyTitle,
-                            systemImage: filterMode.symbolName,
-                            description: Text("当前分类暂无通话记录。")
+                    HStack(spacing: 0) {
+                        NavigationStack {
+                            callsListContent
+                        }
+                        .frame(width: leftPaneW)
+                        .frame(maxHeight: .infinity)
+
+                        Rectangle()
+                            .fill(Color(uiColor: .separator).opacity(0.45))
+                            .frame(width: 0.5)
+                            .ignoresSafeArea()
+
+                        NavigationStack {
+                            if let record = activeSplitRecord {
+                                CallDetailView(record: record)
+                                    .id(record.id)
+                            } else {
+                                ContentUnavailableView(
+                                    emptyTitle,
+                                    systemImage: filterMode.symbolName,
+                                    description: Text("选择左侧任意通话记录查看详情与录音转写。")
+                                )
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            } else {
+                // 直板机 iPhone 18 Pro 与 iPhone Duo 折叠态：100% 保持 v1.4.9 成熟单栏 NavigationStack
+                NavigationStack(path: $navPath) {
+                    callsListContent
+                        .navigationDestination(for: UUID.self) { recordID in
+                            if let record = store.callRecords.first(where: { $0.id == recordID }) {
+                                CallDetailView(record: record)
+                            } else {
+                                ContentUnavailableView("通话记录不存在", systemImage: "phone")
+                            }
+                        }
+                }
+            }
+        }
+        .onAppear {
+            if isSplitMode && store.selectedCallRecordID == nil {
+                store.selectedCallRecordID = filteredRecords.first?.id
+            }
+        }
+        .onChange(of: navPath) { _, newPath in
+            if let lastID = newPath.last {
+                store.selectedCallRecordID = lastID
+            }
+        }
+        .sheet(item: $addToExistingTarget) { target in
+            AddToExistingContactSheet(phoneNumber: target.phoneNumber) { contact in
+                store.addPhoneNumber(target.phoneNumber, toContactID: contact.id)
+                addToExistingTarget = nil
+            }
+        }
+        .sheet(item: $newContactTarget) { target in
+            SystemNewContactSheet(prefillPhone: target.phoneNumber) { created in
+                newContactTarget = nil
+                if let created {
+                    store.addContact(created)
+                }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private var callsListContent: some View {
+        List {
+            Section {
+                if filteredRecords.isEmpty {
+                    ContentUnavailableView(
+                        emptyTitle,
+                        systemImage: filterMode.symbolName,
+                        description: Text("当前分类暂无通话记录。")
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                } else {
+                    ForEach(Array(filteredRecords.enumerated()), id: \.element.id) { index, record in
+                        let matchedContact = store.contact(matching: record.phoneNumber)
+                        let isSplitSelected = isSplitMode && !isSelecting && activeSplitRecord?.id == record.id
+                        CallRecordRow(
+                            record: record,
+                            matchedContact: matchedContact,
+                            isSelecting: isSelecting,
+                            isSelected: selectedIDs.contains(record.id),
+                            isSplitMode: isSplitMode,
+                            isSplitSelected: isSplitSelected,
+                            onSelectInSplit: {
+                                store.selectedCallRecordID = record.id
+                            },
+                            onToggleSelect: {
+                                toggleSelection(record.id)
+                            },
+                            onCallTap: {
+                                store.startOutgoingCall(
+                                    name: record.displayName,
+                                    number: record.phoneNumber,
+                                    region: record.region
+                                )
+                            }
                         )
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    } else {
-                        ForEach(Array(filteredRecords.enumerated()), id: \.element.id) { index, record in
-                            let matchedContact = store.contact(matching: record.phoneNumber)
-                            let isSplitSelected = (horizontalSizeClass == .regular && !isSelecting && activeDetailRecord?.id == record.id)
-                            CallRecordRow(
-                                record: record,
-                                matchedContact: matchedContact,
-                                isSelecting: isSelecting,
-                                isSelected: selectedIDs.contains(record.id),
-                                isSplitSelected: isSplitSelected,
-                                onToggleSelect: {
-                                    toggleSelection(record.id)
-                                },
-                                onCallTap: {
-                                    store.startOutgoingCall(
-                                        name: record.displayName,
-                                        number: record.phoneNumber,
-                                        region: record.region
-                                    )
-                                }
-                            )
-                            .tag(record.id)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(horizontalSizeClass == .regular ? Color.clear : nil)
-                            .listRowSeparator((index == 0 || isSplitSelected) ? .hidden : .visible, edges: .top)
-                            .listRowSeparator(isSplitSelected ? .hidden : .visible, edges: .bottom)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(isSplitMode ? Color.clear : nil)
+                        .listRowSeparator((index == 0 || isSplitSelected) ? .hidden : .visible, edges: .top)
+                        .listRowSeparator(isSplitSelected ? .hidden : .visible, edges: .bottom)
                             // 严格复刻参考图 2 通话长按扩展菜单（除 Ask Siri 外全部保留并实装功能）
                             .contextMenu {
                                 Section {
@@ -168,17 +240,12 @@ struct CallsView: View {
                     }
                 }
             }
-            .listStyle(.plain)
-            .navigationSplitViewColumnWidth(
-                min: max(280, hingeWidth - 8),
-                ideal: hingeWidth,
-                max: max(320, hingeWidth + 8)
-            )
-            .navigationLinkIndicatorVisibility(.hidden)
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-            .navigationTitle(filterMode.navigationTitleText)
-            .navigationBarTitleDisplayMode(.inline)
+        .listStyle(.plain)
+        .navigationLinkIndicatorVisibility(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .navigationTitle(filterMode.navigationTitleText)
+        .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
                 if isSelecting {
                     selectionActionBar
@@ -266,49 +333,6 @@ struct CallsView: View {
                     }
                 }
             }
-        } detail: {
-            if let record = activeDetailRecord {
-                CallDetailView(record: record)
-                    .id(record.id)
-            } else {
-                ContentUnavailableView(
-                    emptyTitle,
-                    systemImage: filterMode.symbolName,
-                    description: Text("选择左侧任意通话记录查看详情与录音转写。")
-                )
-            }
-        }
-        .navigationSplitViewStyle(.balanced)
-        .onAppear {
-            if horizontalSizeClass == .regular && selectedRecordID == nil {
-                selectedRecordID = filteredRecords.first?.id
-            }
-        }
-        .onChange(of: horizontalSizeClass) { _, newClass in
-            if newClass == .regular && selectedRecordID == nil {
-                var tx = Transaction()
-                tx.disablesAnimations = true
-                withTransaction(tx) {
-                    selectedRecordID = filteredRecords.first?.id
-                }
-            }
-        }
-        }
-        .sheet(item: $addToExistingTarget) { target in
-            AddToExistingContactSheet(phoneNumber: target.phoneNumber) { contact in
-                store.addPhoneNumber(target.phoneNumber, toContactID: contact.id)
-                addToExistingTarget = nil
-            }
-        }
-        .sheet(item: $newContactTarget) { target in
-            SystemNewContactSheet(prefillPhone: target.phoneNumber) { created in
-                newContactTarget = nil
-                if let created {
-                    store.addContact(created)
-                }
-            }
-            .ignoresSafeArea()
-        }
     }
 
     private var emptyTitle: String {
@@ -432,7 +456,9 @@ private struct CallRecordRow: View {
     let matchedContact: PhoneContact?
     let isSelecting: Bool
     let isSelected: Bool
+    var isSplitMode: Bool = false
     var isSplitSelected: Bool = false
+    var onSelectInSplit: (() -> Void)? = nil
     let onToggleSelect: () -> Void
     let onCallTap: () -> Void
 
@@ -443,6 +469,13 @@ private struct CallRecordRow: View {
                     rowMainContent
                 }
                 .foregroundStyle(.primary)
+            } else if isSplitMode {
+                Button {
+                    onSelectInSplit?()
+                } label: {
+                    rowMainContent
+                }
+                .buttonStyle(.plain)
             } else {
                 NavigationLink(value: record.id) {
                     rowMainContent
