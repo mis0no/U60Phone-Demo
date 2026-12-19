@@ -27,7 +27,6 @@ struct ConversationDetailView: View {
                 // - iPhone Duo（折叠外屏/内屏右侧竖排系统栏）：顶部无水平导航栏，改由原生 .safeAreaInset(edge: .top) 自动为滚动内容留出精准高度，彻底零重叠！
                 GeometryReader { rootGeo in
                     let isRegularSplit = (horizontalSizeClass == .regular)
-                    let hasSideRail = rootGeo.safeAreaInsets.trailing >= 44
                     let hasTopHorizontalNavBar = !isRegularSplit && rootGeo.safeAreaInsets.top >= 80
                     let topAnchorOffset = max(rootGeo.safeAreaInsets.top - 44, 16)
                     // 直板机：60pt 头像 + 32pt 胶囊 - 5pt 压叠 = 87pt；
@@ -177,8 +176,6 @@ struct ConversationDetailView: View {
                             }
                         }
                     }
-                    // 仅在传统直板底栏隐藏 Tab 栏；iPhone Duo（折叠与展开均为右侧竖排 Tab 栏）全程保持 .automatic，绝不因推栈/开合触发 TabBar 隐显动画导致角标红点飞出
-                    .toolbar((horizontalSizeClass == .compact && !hasSideRail) ? .hidden : .automatic, for: .tabBar)
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(horizontalSizeClass == .regular ? .hidden : .automatic, for: .navigationBar)

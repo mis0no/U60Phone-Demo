@@ -22,6 +22,16 @@ struct MessagesView: View {
         horizontalSizeClass == .regular
     }
 
+    /// 兼顾直板机与折叠屏双端：
+    /// - 紧凑态（iPhone 18 Pro / Duo 折叠态）：由根列表随 navPath / isSelecting 同步切换 .visible/.hidden，聊天页返回上一级 0ms 瞬现底栏（与 v1.4.9 完全一致），多选模式也不遮挡底栏；
+    /// - 展开态（iPhone Duo 双栏）：恒定交由系统 .automatic 托管，配合 MainTabView.id(horizontalSizeClass) 杜绝角标红点乱飞。
+    private var resolvedTabBarVisibility: Visibility {
+        if isSplitMode {
+            return .automatic
+        }
+        return (navPath.isEmpty && !isSelecting) ? .visible : .hidden
+    }
+
     private var activeSplitConversationID: UUID? {
         if let id = store.selectedConversationID,
            store.conversations.contains(where: { $0.id == id }) {
@@ -270,6 +280,7 @@ struct MessagesView: View {
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
         .navigationBarTitleDisplayMode(.large)
+        .toolbar(resolvedTabBarVisibility, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
             if isSelecting {
                 selectionBottomBar
