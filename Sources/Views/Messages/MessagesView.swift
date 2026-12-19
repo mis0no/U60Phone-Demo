@@ -58,14 +58,16 @@ struct MessagesView: View {
                 // iPhone Duo 展开态：严格平行双栏（左 36.5% 会话列表 + 右 63.5% 实时对话窗，永不塌缩为子页面）
                 GeometryReader { splitGeo in
                     let fullW = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
-                    let leftPaneW = max(265, min(365, floor(fullW * 0.365))) - splitGeo.safeAreaInsets.leading
+                    let leftPaneW = max(290, min(370, floor(fullW * 0.37))) - splitGeo.safeAreaInsets.leading
 
                     HStack(spacing: 0) {
                         NavigationStack {
                             messagesListContent
+                                .background(ClearSplitLeftTrailingSafeArea())
                         }
-                        .frame(width: max(250, leftPaneW))
+                        .frame(width: max(280, leftPaneW))
                         .frame(maxHeight: .infinity)
+                        .ignoresSafeArea(.container, edges: .trailing)
 
                         Rectangle()
                             .fill(Color(uiColor: .separator).opacity(0.45))
@@ -133,7 +135,7 @@ struct MessagesView: View {
             if !isSelecting, let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
                 Section {
                     otpBannerCard(sender: otp.sender, code: otp.code, date: otp.date, conversationID: otp.conversationID)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 6, leading: isSplitMode ? 12 : 16, bottom: 8, trailing: isSplitMode ? 12 : 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                 }
@@ -143,7 +145,7 @@ struct MessagesView: View {
             if !pinnedConversations.isEmpty {
                 Section {
                     pinnedGrid
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 6, leading: isSplitMode ? 12 : 16, bottom: 12, trailing: isSplitMode ? 12 : 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                 }
@@ -481,33 +483,37 @@ struct MessagesView: View {
     }
 
     private func otpBannerCard(sender: String, code: String, date: Date, conversationID: UUID) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: isSplitMode ? 10 : 12) {
             Image(systemName: "key.radiowaves.forward.fill")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: isSplitMode ? 16 : 18, weight: .semibold))
                 .foregroundStyle(.blue)
-                .frame(width: 38, height: 38)
+                .frame(width: isSplitMode ? 34 : 38, height: isSplitMode ? 34 : 38)
                 .background(Color.blue.opacity(0.14), in: Circle())
 
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text("\(sender) · 验证码")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     Text(NativeTimeFormatter.shortLabel(for: date))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
                 Text(code)
-                    .font(.title3.weight(.bold).monospacedDigit())
-                    .tracking(2)
+                    .font((isSplitMode ? Font.headline : Font.title3).weight(.bold).monospacedDigit())
+                    .tracking(isSplitMode ? 1.2 : 2)
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture {
                 openConversation(conversationID)
             }
-
-            Spacer()
 
             Button {
                 store.copyVerificationCode(code, sender: sender)
@@ -515,21 +521,26 @@ struct MessagesView: View {
                 Label("复制", systemImage: "doc.on.doc")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, isSplitMode ? 11 : 14)
                     .padding(.vertical, 8)
             }
             .buttonStyle(.plain)
+            .fixedSize()
             .glassEffect(.regular.tint(.blue).interactive(), in: .capsule)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.horizontal, isSplitMode ? 12 : 14)
+        .padding(.vertical, 10)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private var pinnedGrid: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3),
-            spacing: 16
+        let avatarSize: CGFloat = isSplitMode ? 64 : 76
+        let gridSpacing: CGFloat = isSplitMode ? 10 : 14
+        let cellPadH: CGFloat = isSplitMode ? 4 : 8
+
+        return LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: gridSpacing), count: 3),
+            spacing: isSplitMode ? 12 : 16
         ) {
             ForEach(pinnedConversations) { conv in
                 let matchedContact = store.contact(matching: conv.phoneNumber)
@@ -537,23 +548,23 @@ struct MessagesView: View {
                     ZStack(alignment: .topTrailing) {
                         // 100% 同步统一联系人头像规则（通讯录联系人用原图/扁平灰紫+姓氏或首字母，陌生号码用原生剪影）
                         if let matchedContact {
-                            ContactAvatarView(contact: matchedContact, size: 76, forceCircle: true)
+                            ContactAvatarView(contact: matchedContact, size: avatarSize, forceCircle: true)
                         } else if conv.isServiceSender {
                             ContactAvatarView(
                                 initials: conv.avatarInitials,
                                 symbol: conv.avatarSymbol,
                                 imageData: nil,
                                 style: conv.avatarHue,
-                                size: 76
+                                size: avatarSize
                             )
                         } else {
-                            ContactAvatarView(initials: "", size: 76, isUnknownCaller: true)
+                            ContactAvatarView(initials: "", size: avatarSize, isUnknownCaller: true)
                         }
 
                         if conv.unreadCount > 0 {
                             Circle()
                                 .fill(Color.blue)
-                                .frame(width: 15, height: 15)
+                                .frame(width: 14, height: 14)
                                 .overlay(
                                     Circle()
                                         .stroke(Color(uiColor: .systemBackground), lineWidth: 2.5)
@@ -568,7 +579,7 @@ struct MessagesView: View {
                         .lineLimit(1)
                 }
                 .padding(.vertical, 6)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, cellPadH)
                 .frame(maxWidth: .infinity)
                 .overlay {
                     NativeConversationPeekOverlay(

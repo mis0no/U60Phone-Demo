@@ -68,17 +68,19 @@ struct CallsView: View {
     var body: some View {
         Group {
             if isSplitMode {
-                // iPhone Duo 展开态：严格平行 50% / 50% 物理折痕双栏（对齐官方实测 512/1024，永不塌缩为子页面）
+                // iPhone Duo 展开态：严格平行 50% / 50% 物理折痕双栏（对齐官方实测 512/1024，并清除左栏多余右侧安全区）
                 GeometryReader { splitGeo in
                     let fullW = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
                     let leftPaneW = max(250, floor(fullW * 0.5) - splitGeo.safeAreaInsets.leading)
 
                     HStack(spacing: 0) {
                         NavigationStack {
-                            callsListContent
+                            callsListContent(isFoldedDuo: false)
+                                .background(ClearSplitLeftTrailingSafeArea())
                         }
                         .frame(width: leftPaneW)
                         .frame(maxHeight: .infinity)
+                        .ignoresSafeArea(.container, edges: .trailing)
 
                         Rectangle()
                             .fill(Color(uiColor: .separator).opacity(0.45))
@@ -101,16 +103,34 @@ struct CallsView: View {
                     }
                 }
             } else {
-                // 直板机 iPhone 18 Pro 与 iPhone Duo 折叠态：100% 保持 v1.4.9 成熟单栏 NavigationStack
-                NavigationStack(path: $navPath) {
-                    callsListContent
-                        .navigationDestination(for: UUID.self) { recordID in
-                            if let record = store.callRecords.first(where: { $0.id == recordID }) {
-                                CallDetailView(record: record)
-                            } else {
-                                ContentUnavailableView("通话记录不存在", systemImage: "phone")
+                // 直板机 iPhone 18 Pro（编辑左上 + 通话居中 + 筛选右上）
+                // 与 iPhone Duo 折叠态（通话紧贴左上 + 编辑右上 + 筛选在右侧竖排）
+                GeometryReader { compactGeo in
+                    let isFoldedDuo = compactGeo.safeAreaInsets.trailing >= 44
+
+                    NavigationStack(path: $navPath) {
+                        callsListContent(isFoldedDuo: isFoldedDuo)
+                            .navigationDestination(for: UUID.self) { recordID in
+                                if let record = store.callRecords.first(where: { $0.id == recordID }) {
+                                    CallDetailView(record: record)
+                                } else {
+                                    ContentUnavailableView("通话记录不存在", systemImage: "phone")
+                                }
                             }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if isFoldedDuo && navPath.isEmpty {
+                            editOrDoneControl
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 16)
+                                .frame(height: 44)
+                                .glassEffect(.regular.interactive(), in: .capsule)
+                                .padding(.top, 24)
+                                .padding(.trailing, 14)
+                                .ignoresSafeArea(edges: .top)
                         }
+                    }
                 }
             }
         }
@@ -141,7 +161,8 @@ struct CallsView: View {
         }
     }
 
-    private var callsListContent: some View {
+    @ViewBuilder
+    private func callsListContent(isFoldedDuo: Bool) -> some View {
         List {
             Section {
                 if filteredRecords.isEmpty {
@@ -252,69 +273,9 @@ struct CallsView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if isSelecting {
-                        Button("完成") {
-                            exitSelectionMode()
-                        }
-                        .fontWeight(.semibold)
-                    } else {
-                        Menu {
-                            Section {
-                                Button {
-                                    store.showingDeviceSheet = true
-                                } label: {
-                                    Label("我的联通主卡 · U60 Pro", systemImage: "person.crop.circle")
-                                }
-                            }
-
-                            Section {
-                                Button {
-                                    store.showToast("语音信箱问候语将在正式版接入服务端", symbol: "waveform")
-                                } label: {
-                                    Label("编辑语音信箱问候语", systemImage: "waveform")
-                                }
-
-                                Button {
-                                    store.selectedTab = .contacts
-                                    store.showToast("请在通讯录中选择联系人添加收藏", symbol: "star")
-                                } label: {
-                                    Label("添加个人收藏", systemImage: "star")
-                                }
-
-                                Button {
-                                    Haptics.light()
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                        isSelecting = true
-                                        selectedIDs.removeAll()
-                                    }
-                                } label: {
-                                    Label("选择", systemImage: "checkmark.circle")
-                                }
-                            }
-
-                            Section("Demo 调试（正式版移除）") {
-                                Button {
-                                    store.simulateIncomingCall()
-                                } label: {
-                                    Label("触发模拟来电（立即）", systemImage: "phone.arrow.down.left")
-                                }
-
-                                Button {
-                                    store.scheduleDelayedIncomingCall(seconds: 5)
-                                } label: {
-                                    Label("5 秒后触发锁屏 CallKit 来电", systemImage: "lock.fill")
-                                }
-
-                                Button {
-                                    store.simulateIncomingOTPSMS()
-                                } label: {
-                                    Label("触发模拟银行验证码（含系统通知）", systemImage: "message.badge.filled.fill")
-                                }
-                            }
-                        } label: {
-                            Text("编辑")
-                        }
+                if !isFoldedDuo {
+                    ToolbarItem(placement: .topBarLeading) {
+                        editOrDoneControl
                     }
                 }
 
@@ -333,6 +294,73 @@ struct CallsView: View {
                     }
                 }
             }
+    }
+
+    @ViewBuilder
+    private var editOrDoneControl: some View {
+        if isSelecting {
+            Button("完成") {
+                exitSelectionMode()
+            }
+            .fontWeight(.semibold)
+        } else {
+            Menu {
+                Section {
+                    Button {
+                        store.showingDeviceSheet = true
+                    } label: {
+                        Label("我的联通主卡 · U60 Pro", systemImage: "person.crop.circle")
+                    }
+                }
+
+                Section {
+                    Button {
+                        store.showToast("语音信箱问候语将在正式版接入服务端", symbol: "waveform")
+                    } label: {
+                        Label("编辑语音信箱问候语", systemImage: "waveform")
+                    }
+
+                    Button {
+                        store.selectedTab = .contacts
+                        store.showToast("请在通讯录中选择联系人添加收藏", symbol: "star")
+                    } label: {
+                        Label("添加个人收藏", systemImage: "star")
+                    }
+
+                    Button {
+                        Haptics.light()
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                            isSelecting = true
+                            selectedIDs.removeAll()
+                        }
+                    } label: {
+                        Label("选择", systemImage: "checkmark.circle")
+                    }
+                }
+
+                Section("Demo 调试（正式版移除）") {
+                    Button {
+                        store.simulateIncomingCall()
+                    } label: {
+                        Label("触发模拟来电（立即）", systemImage: "phone.arrow.down.left")
+                    }
+
+                    Button {
+                        store.scheduleDelayedIncomingCall(seconds: 5)
+                    } label: {
+                        Label("5 秒后触发锁屏 CallKit 来电", systemImage: "lock.fill")
+                    }
+
+                    Button {
+                        store.simulateIncomingOTPSMS()
+                    } label: {
+                        Label("触发模拟银行验证码（含系统通知）", systemImage: "message.badge.filled.fill")
+                    }
+                }
+            } label: {
+                Text("编辑")
+            }
+        }
     }
 
     private var emptyTitle: String {

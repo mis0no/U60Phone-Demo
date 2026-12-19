@@ -105,9 +105,11 @@ struct ContactsView: View {
                     HStack(spacing: 0) {
                         NavigationStack {
                             contactsListContent
+                                .background(ClearSplitLeftTrailingSafeArea())
                         }
                         .frame(width: leftPaneW)
                         .frame(maxHeight: .infinity)
+                        .ignoresSafeArea(.container, edges: .trailing)
 
                         Rectangle()
                             .fill(Color(uiColor: .separator).opacity(0.45))
