@@ -369,7 +369,7 @@ struct CallsView: View {
                 if asFloatingGlassPill {
                     Text("编辑")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .padding(.horizontal, 18)
                         .frame(height: 44)
                         .contentShape(Capsule())
@@ -378,6 +378,8 @@ struct CallsView: View {
                     Text("编辑")
                 }
             }
+            .tint(asFloatingGlassPill ? Color.primary : nil)
+            .buttonStyle(.plain)
         }
     }
 
