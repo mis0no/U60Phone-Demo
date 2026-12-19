@@ -52,8 +52,10 @@ struct ActiveCallView: View {
 
                 if isDuoLandscape {
                     duoLandscapeCallLayout(geo: geo, fullW: fullW, fullH: fullH)
+                        .ignoresSafeArea(.container, edges: .horizontal)
                 } else if isDuoDevice {
                     duoVerticalCallLayout(geo: geo, fullW: fullW, fullH: fullH)
+                        .ignoresSafeArea(.container, edges: .horizontal)
                 } else {
                     candybarCallLayout(geo: geo)
                 }
@@ -156,10 +158,10 @@ struct ActiveCallView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// iPhone Duo 展开横屏通话布局（严格复刻 Apple 官方横屏参考图：左 50% 超大居中头像 + 右 50% 状态/姓名与 2×3 液态玻璃控制钮，接通后收起归属地）
+    /// iPhone Duo 展开横屏通话布局（严格复刻 Apple 官方横屏参考图：左 50% 超大居中头像 + 右 50% 状态/姓名与 2×3 液态玻璃控制钮，接通后仅淡出归属地零位移）
     private func duoLandscapeCallLayout(geo: GeometryProxy, fullW: CGFloat, fullH: CGFloat) -> some View {
-        let leftHalfW = max(260, floor(fullW * 0.5) - geo.safeAreaInsets.leading)
-        let rightHalfW = max(260, fullW - floor(fullW * 0.5))
+        let leftHalfW = max(260, floor(fullW * 0.5))
+        let rightHalfW = max(260, fullW - leftHalfW)
         let heroDiameter = session.showLiveCaptions
             ? min(200, max(140, fullH * 0.30))
             : min(365, max(210, min(leftHalfW * 0.74, fullH * 0.54)))
@@ -496,11 +498,13 @@ struct ActiveCallView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
 
-            if shouldShowRegion {
-                Text(session.region)
+            if !session.showInCallKeypad {
+                // 始终保留归属地行占位高度，接通后仅通过 opacity 淡出，确保全形态下拨打中 -> 接通中头像与全部按钮 0.0pt 位移！
+                Text(session.region.isEmpty ? " " : session.region)
                     .font(.title3.weight(.regular))
                     .foregroundStyle(.white.opacity(0.76))
-                    .transition(.opacity)
+                    .opacity(shouldShowRegion ? 1 : 0)
+                    .accessibilityHidden(!shouldShowRegion)
             }
         }
         .animation(.easeInOut(duration: 0.22), value: session.connectedAt != nil)

@@ -66,6 +66,7 @@ struct IncomingCallView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                    .ignoresSafeArea(.container, edges: .horizontal)
                 } else {
                     VStack(spacing: 0) {
                         Spacer(minLength: isCompactH ? 20 : 48)
@@ -97,6 +98,7 @@ struct IncomingCallView: View {
                         .padding(.bottom, isCompactH ? 24 : 54)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: .horizontal)
                 }
             }
         }
