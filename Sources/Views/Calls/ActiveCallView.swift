@@ -52,10 +52,10 @@ struct ActiveCallView: View {
 
                 if isDuoLandscape {
                     duoLandscapeCallLayout(geo: geo, fullW: fullW, fullH: fullH)
-                        .ignoresSafeArea(.container, edges: .horizontal)
+                        .ignoresSafeArea()
                 } else if isDuoDevice {
                     duoVerticalCallLayout(geo: geo, fullW: fullW, fullH: fullH)
-                        .ignoresSafeArea(.container, edges: .horizontal)
+                        .ignoresSafeArea()
                 } else {
                     candybarCallLayout(geo: geo)
                 }
@@ -72,43 +72,56 @@ struct ActiveCallView: View {
         }
     }
 
-    /// iPhone Duo 折叠态（466×678）与展开竖屏（669×951）专属通话布局：
-    /// 严格对照官方 3 张竖向参考图：顶居中状态/姓名（呼叫中显示归属地，接通后自动收起）+ 中间超大零雾度液态玻璃头像 + 底部 2×3 液态玻璃控制钮（红挂断在第二排居中）
+    /// iPhone Duo 折叠态（466×678，703×1024）与展开竖屏（669×951，720×1024）专属通话布局：
+    /// 忽略四周 SafeArea 后直接按物理全屏 fullW / fullH 百分比点对点对齐 Apple 官方截图：
+    /// - 折叠态：标题中心 12.4%H，头像 20.4%..58.5%H (38.1%H)，键径 11.7%H，列距心 24.0%W，Row 1 中心 67.8%H，Row 2 中心 85.2%H / 底 91.0%H
+    /// - 展开竖屏：标题中心 12.1%H，头像 22.6%..63.9%H (41.3%H)，键径 9.4%H，列距心 20.9%W，Row 1 中心 75.2%H，Row 2 中心 88.8%H / 底 93.5%H
     private func duoVerticalCallLayout(geo: GeometryProxy, fullW: CGFloat, fullH: CGFloat) -> some View {
         let isUnfoldedPortrait = fullW >= 550
+        let tileLabelFootprint: CGFloat = 28 // 8pt 间距 + 20pt 标签槽
+
         let tileSize: CGFloat = isUnfoldedPortrait
-            ? min(88, max(76, floor((fullW - 180) / 3)))
-            : min(78, max(68, floor((fullW - 128) / 3)))
-        let colGap: CGFloat = isUnfoldedPortrait ? 44 : 28
-        let rowGap: CGFloat = isUnfoldedPortrait ? 22 : 16
+            ? min(92, max(76, floor(fullH * 0.094)))
+            : min(82, max(66, floor(fullH * 0.117)))
+        let colGap: CGFloat = isUnfoldedPortrait
+            ? max(34, floor(fullW * 0.209) - tileSize)
+            : max(24, floor(fullW * 0.240) - tileSize)
+        let rowGap: CGFloat = isUnfoldedPortrait
+            ? max(10, floor(fullH * 0.136) - tileSize - tileLabelFootprint)
+            : max(8, floor(fullH * 0.173) - tileSize - tileLabelFootprint)
+
         let heroDiameter: CGFloat = session.showLiveCaptions
             ? min(isUnfoldedPortrait ? 200 : 140, fullH * 0.22)
             : (isUnfoldedPortrait
-                ? min(375, min(fullW * 0.56, fullH * 0.40))
-                : min(255, min(fullW * 0.55, fullH * 0.37)))
-        let inCallKeySize: CGFloat = isUnfoldedPortrait ? 76 : 64
+                ? min(404, min(fullW * 0.60, floor(fullH * 0.413)))
+                : min(266, min(fullW * 0.56, floor(fullH * 0.381))))
+
+        let headerTopPad: CGFloat = isUnfoldedPortrait
+            ? floor(fullH * 0.068)
+            : floor(fullH * 0.048)
+        let headerToAvatarPad: CGFloat = isUnfoldedPortrait
+            ? floor(fullH * 0.050)
+            : floor(fullH * 0.004)
+        let bottomPad: CGFloat = isUnfoldedPortrait
+            ? max(18, floor(fullH * 0.065) - tileLabelFootprint)
+            : max(16, floor(fullH * 0.090) - tileLabelFootprint)
+
+        let inCallKeySize: CGFloat = isUnfoldedPortrait ? 78 : 66
         let inCallKeyGap: CGFloat = isUnfoldedPortrait ? 24 : 18
-        let topPad: CGFloat = isUnfoldedPortrait ? 42 : 22
-        let bottomPad: CGFloat = isUnfoldedPortrait ? 34 : 24
 
         return VStack(spacing: 0) {
-            if let warning = networkWarningText {
-                networkWarningPill(warning: warning)
-                    .padding(.top, 10)
-            }
-
             callerHeaderBlock(
-                titleFontSize: isUnfoldedPortrait ? 38 : 34,
+                titleFontSize: isUnfoldedPortrait ? 38 : 35,
                 hideRegionWhenConnected: true
             )
-            .padding(.top, networkWarningText == nil ? topPad : 10)
+            .padding(.top, headerTopPad)
             .padding(.horizontal, 24)
 
-            Spacer(minLength: 8)
-
             if session.showInCallKeypad {
+                Spacer(minLength: 10)
                 inCallKeypadGrid(buttonSize: inCallKeySize, spacing: inCallKeyGap)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                Spacer(minLength: 12)
             } else {
                 VStack(spacing: 16) {
                     callHeroAvatar(size: heroDiameter)
@@ -120,9 +133,10 @@ struct ActiveCallView: View {
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
-            }
+                .padding(.top, headerToAvatarPad)
 
-            Spacer(minLength: 10)
+                Spacer(minLength: 8)
+            }
 
             if session.showInCallKeypad {
                 HStack(spacing: isUnfoldedPortrait ? 36 : 26) {
@@ -149,29 +163,42 @@ struct ActiveCallView: View {
                     .foregroundStyle(.white)
                     .frame(width: 60)
                 }
-                .padding(.bottom, bottomPad)
+                .padding(.bottom, max(28, bottomPad + 10))
             } else {
                 duoTwoByThreeControlGrid(tileSize: tileSize, colGap: colGap, rowGap: rowGap)
                     .padding(.bottom, bottomPad)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            if let warning = networkWarningText {
+                networkWarningPill(warning: warning)
+                    .padding(.top, max(geo.safeAreaInsets.top + 6, 12))
+            }
+        }
     }
 
-    /// iPhone Duo 展开横屏通话布局（严格复刻 Apple 官方横屏参考图：左 50% 超大居中头像 + 右 50% 状态/姓名与 2×3 液态玻璃控制钮，接通后仅淡出归属地零位移）
+    /// iPhone Duo 展开横屏通话布局（951×669，1024×720，点对点复刻 Apple 官方横屏截图）：
+    /// - 左 50%：头像中心 (25.0%W, 50.0%H)，直径 54.3%H (22.8%..77.1%H)
+    /// - 右 50%：整体水平居中于 75.0%W，顶起点 25.0%H（标题中心 32.4%H），键径 11.9%H，列距心 11.9%W，行距心 18.0%H（Row 1 中心 45.5%H，Row 2 中心 63.5%H / 底 69.5%H）
     private func duoLandscapeCallLayout(geo: GeometryProxy, fullW: CGFloat, fullH: CGFloat) -> some View {
         let leftHalfW = max(260, floor(fullW * 0.5))
         let rightHalfW = max(260, fullW - leftHalfW)
+        let tileLabelFootprint: CGFloat = 28
+
         let heroDiameter = session.showLiveCaptions
             ? min(200, max(140, fullH * 0.30))
-            : min(365, max(210, min(leftHalfW * 0.74, fullH * 0.54)))
-        let tileSize = min(78, max(62, floor((rightHalfW - 110) / 3)))
-        let colGap = min(30, max(18, (rightHalfW - tileSize * 3) / 4.5))
-        let inCallKeySize = min(62, max(48, floor((geo.size.height - 220) / 5.4)))
+            : min(372, max(210, min(leftHalfW * 0.77, floor(fullH * 0.543))))
+        let tileSize = min(82, max(64, min(floor((rightHalfW - 96) / 3), floor(fullH * 0.119))))
+        let colGap = min(38, max(18, floor(fullW * 0.119) - tileSize))
+        let rowGap = max(10, floor(fullH * 0.180) - tileSize - tileLabelFootprint)
+        let rightTopAnchor = max(48, floor(fullH * 0.250))
+
+        let inCallKeySize = min(64, max(48, floor((fullH - 220) / 5.4)))
         let inCallKeyGap = min(20, max(12, inCallKeySize * 0.28))
 
         return HStack(spacing: 0) {
-            // 左 50%：严格沿用已确认的统一联系人头像显示规则（照片圆角方图 / 已知无图零雾度液态玻璃首字 / 陌生来电零雾度液态玻璃白色剪影）
+            // 左 50%：严格沿用已确认的统一联系人头像显示规则（垂直居中 50.0%H）
             VStack(spacing: 18) {
                 Spacer(minLength: 16)
                 callHeroAvatar(size: heroDiameter)
@@ -187,20 +214,15 @@ struct ActiveCallView: View {
             .frame(width: leftHalfW)
             .frame(maxHeight: .infinity)
 
-            // 右 50%：垂直居中信息头（水平居中于右半区 75% 处）+ 原生 2×3 液态玻璃控制钮（或通话中拨号键盘）
+            // 右 50%：按实测 25.0%H 锚定顶起点，使标题与 2×3 按钮重心精确贴合官方 32.4% / 45.5% / 63.5%H
             VStack(spacing: 0) {
-                if let warning = networkWarningText {
-                    networkWarningPill(warning: warning)
-                        .padding(.top, 12)
-                }
-
-                Spacer(minLength: 16)
-
-                callerHeaderBlock(titleFontSize: 36, hideRegionWhenConnected: true)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, session.showInCallKeypad ? 16 : 28)
-
                 if session.showInCallKeypad {
+                    Spacer(minLength: 20)
+
+                    callerHeaderBlock(titleFontSize: 36, hideRegionWhenConnected: true)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 14)
+
                     VStack(spacing: 16) {
                         inCallKeypadGrid(buttonSize: inCallKeySize, spacing: inCallKeyGap)
 
@@ -230,13 +252,26 @@ struct ActiveCallView: View {
                         }
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                } else {
-                    duoTwoByThreeControlGrid(tileSize: tileSize, colGap: colGap, rowGap: 20)
-                }
 
-                Spacer(minLength: 16)
+                    Spacer(minLength: 20)
+                } else {
+                    callerHeaderBlock(titleFontSize: 36, hideRegionWhenConnected: true)
+                        .padding(.top, rightTopAnchor)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+
+                    duoTwoByThreeControlGrid(tileSize: tileSize, colGap: colGap, rowGap: rowGap)
+
+                    Spacer(minLength: 16)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .overlay(alignment: .top) {
+            if let warning = networkWarningText {
+                networkWarningPill(warning: warning)
+                    .padding(.top, max(geo.safeAreaInsets.top + 6, 12))
+            }
         }
     }
 

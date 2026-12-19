@@ -92,13 +92,21 @@ struct ContactsView: View {
 
     var body: some View {
         GeometryReader { rootGeo in
+            // 使用真实 UIWindow 宽高判断横竖屏，防止键盘或底部弹层临时压缩高度误触分屏切换
+            let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
+            let fullH = rootGeo.size.height + rootGeo.safeAreaInsets.top + rootGeo.safeAreaInsets.bottom
+            let windowBounds: CGRect? = {
+                let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+                return (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.bounds
+            }()
+            let isLandscapeOrientation = windowBounds.map { $0.width > $0.height } ?? (fullW > fullH)
             // 仅在 iPhone Duo 展开横屏（宽 > 高）启用 50/50 平行双栏；
             // 展开竖屏（沿长边拿起）与折叠态/直板机一致，单栏全屏展示一级通讯录列表
-            let isSplitMode = (horizontalSizeClass == .regular && rootGeo.size.width > rootGeo.size.height)
+            let isSplitMode = (horizontalSizeClass == .regular && isLandscapeOrientation)
 
             Group {
                 if isSplitMode {
-                    let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
                     let leftPaneW = max(250, floor(fullW * 0.5) - rootGeo.safeAreaInsets.leading)
 
                     HStack(spacing: 0) {

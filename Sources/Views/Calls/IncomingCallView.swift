@@ -11,7 +11,13 @@ struct IncomingCallView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let isLandscapeSplit = (horizontalSizeClass == .regular && geo.size.width > geo.size.height)
+            let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+            let fullH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let aspectRatio = max(fullW, fullH) / max(min(fullW, fullH), 1)
+            let isDuoDevice = (horizontalSizeClass == .regular)
+                || (geo.safeAreaInsets.trailing >= 44)
+                || (min(fullW, fullH) >= 450 && aspectRatio < 1.75)
+            let isDuoLandscape = isDuoDevice && (fullW > fullH)
             let isCompactH = geo.size.height < 680
             let avatarSize: CGFloat = isCompactH ? 96 : 120
             let actionSpacing = min(88, max(44, geo.size.width * 0.22))
@@ -25,10 +31,10 @@ struct IncomingCallView: View {
                     blurPhotoForCallScreen: true
                 )
 
-                if isLandscapeSplit {
-                    let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
-                    let leftHalfW = max(260, floor(fullW * 0.5) - geo.safeAreaInsets.leading)
-                    let heroDiameter = min(365, max(210, min(leftHalfW * 0.74, geo.size.height * 0.54)))
+                if isDuoLandscape {
+                    let leftHalfW = max(260, floor(fullW * 0.5))
+                    let heroDiameter = min(372, max(210, min(leftHalfW * 0.77, floor(fullH * 0.543))))
+                    let rightTopAnchor = max(48, floor(fullH * 0.250))
 
                     HStack(spacing: 0) {
                         VStack {
@@ -39,10 +45,8 @@ struct IncomingCallView: View {
                         .frame(width: leftHalfW)
                         .frame(maxHeight: .infinity)
 
-                        VStack(spacing: 28) {
-                            Spacer()
-
-                            VStack(spacing: 6) {
+                        VStack(spacing: 0) {
+                            VStack(spacing: 4) {
                                 Text("来电")
                                     .font(.title2.weight(.medium))
                                     .foregroundStyle(.white.opacity(0.76))
@@ -55,18 +59,64 @@ struct IncomingCallView: View {
                                     .font(.title3.weight(.regular))
                                     .foregroundStyle(.white.opacity(0.80))
                             }
+                            .padding(.top, rightTopAnchor)
                             .padding(.horizontal, 20)
+                            .padding(.bottom, 22)
 
-                            VStack(spacing: 24) {
+                            VStack(spacing: 22) {
                                 incomingAuxActions(spacing: 42)
-                                incomingAnswerActions(spacing: 56, mainBtnSize: 74)
+                                incomingAnswerActions(spacing: 64, mainBtnSize: min(82, max(66, floor(fullH * 0.119))))
                             }
 
-                            Spacer()
+                            Spacer(minLength: 16)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .ignoresSafeArea(.container, edges: .horizontal)
+                    .ignoresSafeArea()
+                } else if isDuoDevice {
+                    let isUnfoldedPortrait = fullW >= 550
+                    let heroDiameter: CGFloat = isUnfoldedPortrait
+                        ? min(404, min(fullW * 0.60, floor(fullH * 0.413)))
+                        : min(266, min(fullW * 0.56, floor(fullH * 0.381)))
+                    let headerTopPad: CGFloat = isUnfoldedPortrait ? floor(fullH * 0.068) : floor(fullH * 0.048)
+                    let headerToAvatarPad: CGFloat = isUnfoldedPortrait ? floor(fullH * 0.050) : floor(fullH * 0.004)
+                    let btnSize: CGFloat = isUnfoldedPortrait
+                        ? min(92, max(76, floor(fullH * 0.094)))
+                        : min(82, max(66, floor(fullH * 0.117)))
+                    let bottomPad: CGFloat = isUnfoldedPortrait
+                        ? max(18, floor(fullH * 0.065) - 28)
+                        : max(16, floor(fullH * 0.090) - 28)
+
+                    VStack(spacing: 0) {
+                        VStack(spacing: 4) {
+                            Text("来电")
+                                .font(.title2.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.76))
+                            Text(session.displayName)
+                                .font(.system(size: isUnfoldedPortrait ? 38 : 35, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.55)
+                            Text(session.region.isEmpty ? " " : session.region)
+                                .font(.title3.weight(.regular))
+                                .foregroundStyle(.white.opacity(0.76))
+                        }
+                        .padding(.top, headerTopPad)
+                        .padding(.horizontal, 24)
+
+                        incomingHeroAvatar(size: heroDiameter)
+                            .padding(.top, headerToAvatarPad)
+
+                        Spacer(minLength: 8)
+
+                        VStack(spacing: isUnfoldedPortrait ? 22 : 16) {
+                            incomingAuxActions(spacing: isUnfoldedPortrait ? 72 : 48)
+                            incomingAnswerActions(spacing: isUnfoldedPortrait ? 96 : 64, mainBtnSize: btnSize)
+                        }
+                        .padding(.bottom, bottomPad)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
                 } else {
                     VStack(spacing: 0) {
                         Spacer(minLength: isCompactH ? 20 : 48)
@@ -98,7 +148,6 @@ struct IncomingCallView: View {
                         .padding(.bottom, isCompactH ? 24 : 54)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .ignoresSafeArea(.container, edges: .horizontal)
                 }
             }
         }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum CallFilterMode: String, CaseIterable {
     case all = "所有通话"
@@ -63,14 +64,22 @@ struct CallsView: View {
 
     var body: some View {
         GeometryReader { rootGeo in
+            // 使用真实 UIWindow 宽高判断横竖屏，防止键盘或底部弹层临时压缩高度误触分屏切换
+            let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
+            let fullH = rootGeo.size.height + rootGeo.safeAreaInsets.top + rootGeo.safeAreaInsets.bottom
+            let windowBounds: CGRect? = {
+                let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+                return (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.bounds
+            }()
+            let isLandscapeOrientation = windowBounds.map { $0.width > $0.height } ?? (fullW > fullH)
             // 仅在 iPhone Duo 展开横屏（宽 > 高）启用 50/50 平行双栏；
             // 展开竖屏（沿长边拿起，高 >= 宽）与直板机/折叠态一致，每屏仅显示一级菜单，点击推入二级详情！
-            let isSplitMode = (horizontalSizeClass == .regular && rootGeo.size.width > rootGeo.size.height)
+            let isSplitMode = (horizontalSizeClass == .regular && isLandscapeOrientation)
             let isFoldedDuo = (!isSplitMode && rootGeo.safeAreaInsets.trailing >= 44)
 
             Group {
                 if isSplitMode {
-                    let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
                     let leftPaneW = max(250, floor(fullW * 0.5) - rootGeo.safeAreaInsets.leading)
 
                     HStack(spacing: 0) {

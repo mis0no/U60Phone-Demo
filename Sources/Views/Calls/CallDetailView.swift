@@ -4,6 +4,7 @@ import UIKit
 struct CallDetailView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let record: CallRecord
 
     @State private var audioPlayer = CallAudioPlayerController()
@@ -57,7 +58,20 @@ struct CallDetailView: View {
 
         GeometryReader { geo in
             let totalH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
-            let heroSize = min(225, max(140, min(geo.size.width * 0.56, totalH * 0.26)))
+            let windowBounds: CGRect? = {
+                let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+                return (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.bounds
+            }()
+            let isLandscapeWindow = windowBounds.map { $0.width > $0.height } ?? false
+            let isDuoLandscapeDetail = (horizontalSizeClass == .regular && isLandscapeWindow)
+            // iPhone Duo 展开横屏右栏点对点复刻 Apple 官方通话详情截图：头像直径 27.9%H (187pt)，头像物理顶距 17.1%H (114pt)
+            let heroSize: CGFloat = isDuoLandscapeDetail
+                ? min(210, max(160, floor(totalH * 0.279)))
+                : min(225, max(140, min(geo.size.width * 0.56, totalH * 0.26)))
+            let heroTopPad: CGFloat = isDuoLandscapeDetail
+                ? max(16, floor(totalH * 0.171) - geo.safeAreaInsets.top)
+                : (geo.safeAreaInsets.top < 30 ? 32 : 8)
 
             ZStack {
                 // 同步日/夜 3×3 MeshGradient 全屏海报，让头像与 4 颗按钮保持自然光学折射
@@ -100,7 +114,7 @@ struct CallDetailView: View {
                             }
                             .padding(.top, 6)
                         }
-                        .padding(.top, geo.safeAreaInsets.top < 30 ? 32 : 8)
+                        .padding(.top, heroTopPad)
 
                         // 通话元数据卡片（半透明融入海报，宽屏自动限制可读最大宽度）
                         VStack(alignment: .leading, spacing: 12) {

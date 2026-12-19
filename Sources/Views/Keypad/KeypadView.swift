@@ -20,8 +20,16 @@ struct KeypadView: View {
         // - iPhone Duo 展开横屏（horizontalSizeClass == .regular && 宽 > 高）：严格 50% / 50% 左实时 T9 检索 + 右拨号盘；
         // - iPhone Duo 展开竖屏（沿着长边拿起，高 >= 宽）/ 折叠态 / 直板机 iPhone 18 Pro：单栏居中拨号键盘！
         GeometryReader { geo in
-            if horizontalSizeClass == .regular && geo.size.width > geo.size.height {
-                let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+            let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+            let fullH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let windowBounds: CGRect? = {
+                let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+                return (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.bounds
+            }()
+            let isLandscapeOrientation = windowBounds.map { $0.width > $0.height } ?? (fullW > fullH)
+
+            if horizontalSizeClass == .regular && isLandscapeOrientation {
                 let hingeW = floor(fullW * 0.5)
                 let leftPaneW = max(240, hingeW - geo.safeAreaInsets.leading)
                 let rightUsableW = max(230, geo.size.width - leftPaneW)
@@ -45,12 +53,17 @@ struct KeypadView: View {
                         .frame(width: leftPaneW)
                         .frame(maxHeight: .infinity)
 
-                        regularRightKeypadPane(usableW: rightUsableW, usableH: geo.size.height)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        regularRightKeypadPane(
+                            usableW: rightUsableW,
+                            fullH: fullH,
+                            topSafeInset: geo.safeAreaInsets.top
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea(.container, edges: .vertical)
                     }
                 }
             } else {
-                compactKeypadLayout(geo: geo)
+                compactKeypadLayout(geo: geo, fullW: fullW, fullH: fullH)
             }
         }
         .onAppear {
@@ -70,29 +83,24 @@ struct KeypadView: View {
         }
     }
 
-    /// iPhone Duo 展开态右 50% 拨号盘面板（精确复刻 Apple 官方布局：顶居中号码 + 12 键 + [新建联系人 / 绿色呼叫 / 退格]）
-    private func regularRightKeypadPane(usableW: CGFloat, usableH: CGFloat) -> some View {
-        let maxKeyByWidth = floor((usableW - 44) / 3.64)
-        let maxKeyByHeight = floor((usableH - 165) / 5.75)
-        let keySize = min(76, max(54, min(maxKeyByWidth, maxKeyByHeight)))
-        let colSpacing = (keySize * (24.0 / 76.0)).rounded()
-        let rowSpacing = (keySize * (17.0 / 76.0)).rounded()
+    /// iPhone Duo 展开横屏右 50% 拨号盘面板（点对点复刻 Apple 1024×720 实测锚点：
+    /// 按键直径 10.0%H、列距 43.1%keySize、行距 23.6%keySize、号码中心 20.0%H、Row 1 顶 29.0%H、Row 5 底 88.7%H / 底边距 11.3%H）
+    private func regularRightKeypadPane(usableW: CGFloat, fullH: CGFloat, topSafeInset: CGFloat) -> some View {
+        let maxKeyByWidth = floor((usableW - 40) / 3.86)
+        let targetKeyByHeight = floor(fullH * 0.100)
+        let keySize = min(74, max(54, min(maxKeyByWidth, targetKeyByHeight)))
+        let colSpacing = (keySize * 0.431).rounded()
+        let rowSpacing = (keySize * 0.236).rounded()
+        let numberDisplayHeight: CGFloat = 54
+        let numberTopAnchor = max(54, floor(fullH * 0.200) - numberDisplayHeight * 0.5)
+        let bottomMargin = max(32, floor(fullH * 0.113))
 
         return VStack(spacing: 0) {
-            GatewayStatusPillButton(
-                latencyMs: store.gateway.relayLatencyMs,
-                imsRegistered: store.gateway.imsRegistered,
-                inToolbar: false
-            ) {
-                store.showingDeviceSheet = true
-            }
-            .padding(.top, 10)
+            KeypadSplitNumberDisplay(dialState: dialState)
+                .frame(height: numberDisplayHeight)
+                .padding(.top, numberTopAnchor)
 
             Spacer(minLength: 10)
-
-            KeypadSplitNumberDisplay(dialState: dialState)
-                .frame(height: 54)
-                .padding(.bottom, 12)
 
             VStack(spacing: rowSpacing) {
                 KeypadDigitGrid(
@@ -127,88 +135,227 @@ struct KeypadView: View {
                     KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
                 }
             }
-
-            Spacer(minLength: 16)
+            .padding(.bottom, bottomMargin)
         }
         .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            GatewayStatusPillButton(
+                latencyMs: store.gateway.relayLatencyMs,
+                imsRegistered: store.gateway.imsRegistered,
+                inToolbar: false
+            ) {
+                store.showingDeviceSheet = true
+            }
+            .padding(.top, max(topSafeInset + 8, 16))
+        }
     }
 
-    private func compactKeypadLayout(geo: GeometryProxy) -> some View {
+    private func compactKeypadLayout(geo: GeometryProxy, fullW: CGFloat, fullH: CGFloat) -> some View {
         let usableW = geo.size.width
         let usableH = geo.size.height
         let hasSideRail = geo.safeAreaInsets.trailing >= 44
+        let isUnfoldedPortrait = (horizontalSizeClass == .regular && !hasSideRail)
+        let isFoldedDuo = hasSideRail
         let isCompactHeight = usableH < 680
 
+        if isFoldedDuo {
+            // iPhone Duo 折叠态外屏（466×678，右侧竖直 Tab Bar，无底栏）：
+            // 网关胶囊置顶悬浮不占位，拨号盘贴合原生重心靠下稳固锚定
+            let maxKeyByWidth = floor((usableW - 44) / 3.72)
+            let keySize = min(72, max(56, min(maxKeyByWidth, floor(fullH * 0.102))))
+            let colSpacing = (keySize * 0.36).rounded()
+            let rowSpacing = (keySize * 0.24).rounded()
+            let bottomMargin = max(20, floor(fullH * 0.056) - geo.safeAreaInsets.bottom)
+
+            return AnyView(
+                VStack(spacing: 0) {
+                    Spacer(minLength: 48)
+
+                    KeypadNumberHeader(dialState: dialState, isCompact: true)
+                        .frame(height: 58)
+                        .padding(.bottom, 12)
+
+                    VStack(spacing: rowSpacing) {
+                        KeypadDigitGrid(
+                            buttonSize: keySize,
+                            colSpacing: colSpacing,
+                            rowSpacing: rowSpacing,
+                            onDigit: { digit in
+                                DTMFTonePlayer.play(for: digit)
+                                dialState.dialedNumber.append(digit)
+                            },
+                            onLongPressZero: {
+                                if dialState.dialedNumber.hasSuffix("0") {
+                                    dialState.dialedNumber.removeLast()
+                                }
+                                dialState.dialedNumber.append("+")
+                            }
+                        )
+
+                        HStack(spacing: colSpacing) {
+                            KeypadAddContactSlot(
+                                dialState: dialState,
+                                buttonSize: keySize,
+                                onAddContact: {
+                                    showingNewContactSheet = true
+                                }
+                            )
+
+                            KeypadCallGlassButton(buttonSize: keySize) {
+                                triggerCall()
+                            }
+
+                            KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
+                        }
+                    }
+                    .padding(.bottom, bottomMargin)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) {
+                    GatewayStatusPillButton(
+                        latencyMs: store.gateway.relayLatencyMs,
+                        imsRegistered: store.gateway.imsRegistered,
+                        inToolbar: false
+                    ) {
+                        store.showingDeviceSheet = true
+                    }
+                    .padding(.top, 12)
+                }
+                .background(Color(uiColor: .systemBackground))
+            )
+        } else if isUnfoldedPortrait {
+            // iPhone Duo 展开竖屏（669×951，沿长边拿起，底部悬浮 Tab Bar）：
+            // 按 951pt 屏高比例放大键径并将整盘重心下沉至底栏上方自然落点
+            let maxKeyByWidth = floor((usableW - 88) / 3.76)
+            let keySize = min(86, max(72, min(maxKeyByWidth, floor(fullH * 0.088))))
+            let colSpacing = (keySize * 0.38).rounded()
+            let rowSpacing = (keySize * 0.23).rounded()
+            let bottomLift = max(24, floor(fullH * 0.045))
+
+            return AnyView(
+                VStack(spacing: 0) {
+                    Spacer(minLength: 56)
+
+                    KeypadNumberHeader(dialState: dialState, isCompact: false)
+                        .frame(height: 74)
+                        .padding(.bottom, 16)
+
+                    VStack(spacing: rowSpacing) {
+                        KeypadDigitGrid(
+                            buttonSize: keySize,
+                            colSpacing: colSpacing,
+                            rowSpacing: rowSpacing,
+                            onDigit: { digit in
+                                DTMFTonePlayer.play(for: digit)
+                                dialState.dialedNumber.append(digit)
+                            },
+                            onLongPressZero: {
+                                if dialState.dialedNumber.hasSuffix("0") {
+                                    dialState.dialedNumber.removeLast()
+                                }
+                                dialState.dialedNumber.append("+")
+                            }
+                        )
+
+                        HStack(spacing: colSpacing) {
+                            KeypadAddContactSlot(
+                                dialState: dialState,
+                                buttonSize: keySize,
+                                onAddContact: {
+                                    showingNewContactSheet = true
+                                }
+                            )
+
+                            KeypadCallGlassButton(buttonSize: keySize) {
+                                triggerCall()
+                            }
+
+                            KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
+                        }
+                    }
+                    .padding(.bottom, bottomLift)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) {
+                    GatewayStatusPillButton(
+                        latencyMs: store.gateway.relayLatencyMs,
+                        imsRegistered: store.gateway.imsRegistered,
+                        inToolbar: false
+                    ) {
+                        store.showingDeviceSheet = true
+                    }
+                    .padding(.top, 10)
+                }
+                .background(Color(uiColor: .systemBackground))
+            )
+        }
+
+        // 直板机 iPhone（如 iPhone 18 Pro 402×874）：100% 保留已精确校准的原布局参数，零改动
         let maxKeyByWidth = floor((usableW - 56) / 3.64)
-        let maxKeyByHeight: CGFloat = (hasSideRail && isCompactHeight)
-            ? min(70, floor((usableH - 180) / 5.9))
-            : floor((usableH - (hasSideRail ? 156 : 220)) / 5.75)
+        let maxKeyByHeight = floor((usableH - 220) / 5.75)
         let keySize = min(78, max(56, min(maxKeyByWidth, maxKeyByHeight)))
         let colSpacing = (keySize * (25.0 / 78.0)).rounded()
         let rowSpacing = (keySize * (17.5 / 78.0)).rounded()
         let headerHeight: CGFloat = isCompactHeight ? 56 : 70
-        let bottomLift: CGFloat = hasSideRail
-            ? max(16, usableH * 0.035)
-            : min(94, max(20, usableH * 0.125))
+        let bottomLift: CGFloat = min(94, max(20, usableH * 0.125))
 
-        return VStack(spacing: 0) {
-            GatewayStatusPillButton(
-                latencyMs: store.gateway.relayLatencyMs,
-                imsRegistered: store.gateway.imsRegistered,
-                inToolbar: false
-            ) {
-                store.showingDeviceSheet = true
-            }
-            .padding(.top, hasSideRail ? 12 : 8)
+        return AnyView(
+            VStack(spacing: 0) {
+                GatewayStatusPillButton(
+                    latencyMs: store.gateway.relayLatencyMs,
+                    imsRegistered: store.gateway.imsRegistered,
+                    inToolbar: false
+                ) {
+                    store.showingDeviceSheet = true
+                }
+                .padding(.top, 8)
 
-            Spacer(minLength: isCompactHeight ? 6 : 8)
+                Spacer(minLength: isCompactHeight ? 6 : 8)
 
-            KeypadNumberHeader(dialState: dialState, isCompact: isCompactHeight)
-                .frame(height: headerHeight)
-                .padding(.bottom, isCompactHeight ? 6 : 10)
+                KeypadNumberHeader(dialState: dialState, isCompact: isCompactHeight)
+                    .frame(height: headerHeight)
+                    .padding(.bottom, isCompactHeight ? 6 : 10)
 
-            VStack(spacing: rowSpacing) {
-                KeypadDigitGrid(
-                    buttonSize: keySize,
-                    colSpacing: colSpacing,
-                    rowSpacing: rowSpacing,
-                    onDigit: { digit in
-                        // 已按要求取消拨号键盘马达震动，仅保留原生 DTMF 键音与零延迟入屏
-                        DTMFTonePlayer.play(for: digit)
-                        dialState.dialedNumber.append(digit)
-                    },
-                    onLongPressZero: {
-                        if dialState.dialedNumber.hasSuffix("0") {
-                            dialState.dialedNumber.removeLast()
-                        }
-                        dialState.dialedNumber.append("+")
-                    }
-                )
-
-                HStack(spacing: colSpacing) {
-                    KeypadAddContactSlot(
-                        dialState: dialState,
+                VStack(spacing: rowSpacing) {
+                    KeypadDigitGrid(
                         buttonSize: keySize,
-                        onAddContact: {
-                            showingNewContactSheet = true
+                        colSpacing: colSpacing,
+                        rowSpacing: rowSpacing,
+                        onDigit: { digit in
+                            // 已按要求取消拨号键盘马达震动，仅保留原生 DTMF 键音与零延迟入屏
+                            DTMFTonePlayer.play(for: digit)
+                            dialState.dialedNumber.append(digit)
+                        },
+                        onLongPressZero: {
+                            if dialState.dialedNumber.hasSuffix("0") {
+                                dialState.dialedNumber.removeLast()
+                            }
+                            dialState.dialedNumber.append("+")
                         }
                     )
 
-                    KeypadCallGlassButton(buttonSize: keySize) {
-                        triggerCall()
+                    HStack(spacing: colSpacing) {
+                        KeypadAddContactSlot(
+                            dialState: dialState,
+                            buttonSize: keySize,
+                            onAddContact: {
+                                showingNewContactSheet = true
+                            }
+                        )
+
+                        KeypadCallGlassButton(buttonSize: keySize) {
+                            triggerCall()
+                        }
+
+                        KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
                     }
-
-                    KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
                 }
+                .padding(.bottom, bottomLift)
             }
-            .padding(.bottom, bottomLift)
-
-            if hasSideRail {
-                Spacer(minLength: 4)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemBackground))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemBackground))
+        )
     }
 
     private func triggerCall() {
