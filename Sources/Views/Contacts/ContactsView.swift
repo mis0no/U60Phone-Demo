@@ -226,60 +226,37 @@ struct ContactsView: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, contact in
                         let isLast = index == items.count - 1
                         let isSplitSelected = isSplitMode && activeSplitContactID == contact.id
+                        let nextIsSplitSelected = isSplitMode && !isLast && activeSplitContactID == items[index + 1].id
                         Group {
                             if isSplitMode {
                                 Button {
                                     store.selectedContactID = contact.id
                                 } label: {
-                                    HStack(spacing: 18) {
-                                        ContactAvatarView(contact: contact, size: 45)
-                                        Text(contact.name)
-                                            .font(.body.weight(.medium))
-                                            .foregroundStyle(isSplitSelected ? Color.white : Color.primary)
-                                            .lineLimit(1)
-                                            .alignmentGuide(.listRowSeparatorLeading) { dimensions in
-                                                dimensions[.leading]
-                                            }
-                                        Spacer()
-                                    }
-                                    .padding(.leading, 20)
-                                    .padding(.trailing, 28)
-                                    .padding(.vertical, 10)
-                                    .background {
-                                        if isSplitSelected {
-                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                .fill(Color.blue)
-                                                .padding(.leading, 10)
-                                                .padding(.trailing, 24)
-                                                .padding(.vertical, 2)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
+                                    contactRowContent(
+                                        contact: contact,
+                                        isFirst: index == 0,
+                                        isLast: isLast,
+                                        isSplitSelected: isSplitSelected,
+                                        nextIsSplitSelected: nextIsSplitSelected
+                                    )
                                 }
                                 .buttonStyle(.plain)
                             } else {
                                 NavigationLink(value: contact.id) {
-                                    HStack(spacing: 18) {
-                                        ContactAvatarView(contact: contact, size: 45)
-                                        Text(contact.name)
-                                            .font(.body.weight(.medium))
-                                            .lineLimit(1)
-                                            .alignmentGuide(.listRowSeparatorLeading) { dimensions in
-                                                dimensions[.leading]
-                                            }
-                                        Spacer()
-                                    }
-                                    .padding(.leading, 20)
-                                    .padding(.trailing, 28)
-                                    .padding(.vertical, 10)
+                                    contactRowContent(
+                                        contact: contact,
+                                        isFirst: index == 0,
+                                        isLast: isLast,
+                                        isSplitSelected: false,
+                                        nextIsSplitSelected: false
+                                    )
                                 }
                                 .navigationLinkIndicatorVisibility(.hidden)
                             }
                         }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(isSplitMode ? Color.clear : nil)
-                        .listRowSeparator((index == 0 && !isSplitSelected) ? .visible : .hidden, edges: .top)
-                        .listRowSeparator((isLast || isSplitSelected) ? .hidden : .visible, edges: .bottom)
+                        .listRowSeparator(.hidden)
                             .contextMenu {
                                 Section {
                                     Button {
@@ -424,6 +401,58 @@ struct ContactsView: View {
                     }
                 }
             }
+    }
+
+    /// 严格复刻原生通讯录行高、选中高亮胶囊与三段式分割线规则：
+    /// - 行高：45pt 头像 + 上下各 16pt 内边距 = 77pt（与原生实测 77.1pt 一致）；
+    /// - 选中态：覆盖整行的圆角半透明亮灰胶囊（Color.secondarySystemFill，跟随日夜切换，文字保持 .primary）；
+    /// - 分割线：首字母下首行顶边贯穿左右（20pt -> 24pt，随列表滚动不闪烁），同首字母联系人之间让出左侧头像从文字起始（83pt -> 24pt），末行无底线。
+    private func contactRowContent(
+        contact: PhoneContact,
+        isFirst: Bool,
+        isLast: Bool,
+        isSplitSelected: Bool,
+        nextIsSplitSelected: Bool
+    ) -> some View {
+        VStack(spacing: 0) {
+            if isFirst && !isSplitSelected {
+                Rectangle()
+                    .fill(Color(uiColor: .separator).opacity(0.6))
+                    .frame(height: 0.5)
+                    .padding(.leading, 20)
+                    .padding(.trailing, 24)
+            }
+
+            HStack(spacing: 18) {
+                ContactAvatarView(contact: contact, size: 45)
+                Text(contact.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 28)
+            .padding(.vertical, 16)
+
+            if !isLast && !isSplitSelected && !nextIsSplitSelected {
+                Rectangle()
+                    .fill(Color(uiColor: .separator).opacity(0.6))
+                    .frame(height: 0.5)
+                    .padding(.leading, 83)
+                    .padding(.trailing, 24)
+            }
+        }
+        .background {
+            if isSplitSelected {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemFill))
+                    .padding(.leading, 12)
+                    .padding(.trailing, 22)
+                    .padding(.vertical, 2)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     private func composeEmail(for contact: PhoneContact) {
