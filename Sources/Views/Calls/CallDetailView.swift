@@ -55,92 +55,100 @@ struct CallDetailView: View {
     var body: some View {
         let usesDarkStatusBar = (colorScheme == .light && matchedContact?.avatarImageData == nil)
 
-        ZStack {
-            // 同步日/夜 3×3 MeshGradient 全屏海报，让 225pt 头像与 4 颗按钮采用纯净无人工着色的 .glassEffect(.clear)
-            PosterMeshBackgroundView(imageData: matchedContact?.avatarImageData)
+        GeometryReader { geo in
+            let totalH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let heroSize = min(225, max(140, min(geo.size.width * 0.56, totalH * 0.26)))
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 22) {
-                    VStack(spacing: 12) {
-                        callDetailHeroAvatar
+            ZStack {
+                // 同步日/夜 3×3 MeshGradient 全屏海报，让头像与 4 颗按钮保持自然光学折射
+                PosterMeshBackgroundView(imageData: matchedContact?.avatarImageData)
 
-                        Text(record.displayName)
-                            .font(.title.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.top, 4)
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 22) {
+                        VStack(spacing: 12) {
+                            callDetailHeroAvatar(size: heroSize)
 
-                        Text("\(record.phoneNumber) · \(record.region)")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.82))
-
-                        // 4 颗统一原生高透光 .glassEffect(.clear.interactive(), in: .circle) 按钮
-                        HStack(spacing: 14) {
-                            quickActionButton(title: "信息", symbol: "message.fill") {
-                                store.openMessageFlow(phoneNumber: record.phoneNumber, displayName: record.displayName)
-                            }
-                            quickActionButton(title: "呼叫", symbol: "phone.fill") {
-                                store.startOutgoingCall(
-                                    name: record.displayName,
-                                    number: record.phoneNumber,
-                                    region: record.region
-                                )
-                            }
-                            quickActionButton(title: "复制", symbol: "doc.on.doc.fill") {
-                                UIPasteboard.general.string = record.phoneNumber
-                                Haptics.success()
-                                store.showToast("已复制号码 \(record.phoneNumber)")
-                            }
-                            quickActionButton(title: "网关", symbol: "antenna.radiowaves.left.and.right") {
-                                store.showingDeviceSheet = true
-                            }
-                        }
-                        .padding(.top, 6)
-                    }
-                    .padding(.top, 8)
-
-                    // 通话元数据卡片（半透明融入海报，零硬描边）
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(NativeTimeFormatter.detailDateTime(for: record.date))
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.76))
-
-                        HStack {
-                            Label(directionLabel, systemImage: directionSymbol)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(record.direction == .missed ? Color(red: 1.0, green: 0.45, blue: 0.42) : .white)
-                            Spacer()
-                            Text(record.formattedDuration)
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.78))
-                        }
-
-                        Rectangle()
-                            .fill(.white.opacity(0.16))
-                            .frame(height: 0.5)
-
-                        HStack {
-                            Text("呼叫线路")
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.76))
-                            Spacer()
-                            Text("中国联通 VoLTE · 家中 U60 Pro")
-                                .font(.subheadline.weight(.medium))
+                            Text(record.displayName)
+                                .font(.title.weight(.bold))
                                 .foregroundStyle(.white)
+                                .padding(.top, 4)
+
+                            Text("\(record.phoneNumber) · \(record.region)")
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.82))
+
+                            // 4 颗统一原生高透光 .glassEffect(.clear.interactive(), in: .circle) 按钮
+                            HStack(spacing: 14) {
+                                quickActionButton(title: "信息", symbol: "message.fill") {
+                                    store.openMessageFlow(phoneNumber: record.phoneNumber, displayName: record.displayName)
+                                }
+                                quickActionButton(title: "呼叫", symbol: "phone.fill") {
+                                    store.startOutgoingCall(
+                                        name: record.displayName,
+                                        number: record.phoneNumber,
+                                        region: record.region
+                                    )
+                                }
+                                quickActionButton(title: "复制", symbol: "doc.on.doc.fill") {
+                                    UIPasteboard.general.string = record.phoneNumber
+                                    Haptics.success()
+                                    store.showToast("已复制号码 \(record.phoneNumber)")
+                                }
+                                quickActionButton(title: "网关", symbol: "antenna.radiowaves.left.and.right") {
+                                    store.showingDeviceSheet = true
+                                }
+                            }
+                            .padding(.top, 6)
+                        }
+                        .padding(.top, 8)
+
+                        // 通话元数据卡片（半透明融入海报，宽屏自动限制可读最大宽度）
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(NativeTimeFormatter.detailDateTime(for: record.date))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.76))
+
+                            HStack {
+                                Label(directionLabel, systemImage: directionSymbol)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(record.direction == .missed ? Color(red: 1.0, green: 0.45, blue: 0.42) : .white)
+                                Spacer()
+                                Text(record.formattedDuration)
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.78))
+                            }
+
+                            Rectangle()
+                                .fill(.white.opacity(0.16))
+                                .frame(height: 0.5)
+
+                            HStack {
+                                Text("呼叫线路")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.white.opacity(0.76))
+                                Spacer()
+                                Text("中国联通 VoLTE · 家中 U60 Pro")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .padding(18)
+                        .background(translucentCardColor, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .frame(maxWidth: 520)
+                        .padding(.horizontal, 16)
+
+                        // 录音播放器 + AI 摘要 + 逐句转写
+                        if record.hasRecording {
+                            recordingCard
+                                .frame(maxWidth: 520)
+                                .padding(.horizontal, 16)
                         }
                     }
-                    .padding(18)
-                    .background(translucentCardColor, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 16)
-
-                    // 录音播放器 + AI 摘要 + 逐句转写
-                    if record.hasRecording {
-                        recordingCard
-                            .padding(.horizontal, 16)
-                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 36)
                 }
-                .padding(.bottom, 36)
+                .scrollEdgeEffectStyle(.soft, for: .top)
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
         }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbarColorScheme(usesDarkStatusBar ? .light : .dark, for: .navigationBar)
@@ -153,31 +161,31 @@ struct CallDetailView: View {
     }
 
     @ViewBuilder
-    private var callDetailHeroAvatar: some View {
+    private func callDetailHeroAvatar(size: CGFloat) -> some View {
         if let matchedContact, let data = matchedContact.avatarImageData, let uiImage = PosterPaletteExtractor.cachedImage(for: data) {
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()
-                .frame(width: 225, height: 225)
-                .clipShape(RoundedRectangle(cornerRadius: 50, style: .continuous))
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * (50.0 / 225.0), style: .continuous))
         } else if let matchedContact {
-            CrystalLensAvatarCircle(size: 225) {
+            CrystalLensAvatarCircle(size: size) {
                 Text(matchedContact.resolvedMonogram)
-                    .font(.system(size: 92, weight: .medium, design: .rounded))
+                    .font(.system(size: size * (92.0 / 225.0), weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.95))
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 16)
             }
         } else {
-            // 陌生来电：100% 零雾度晶莹透明镜片 225pt 大头像 + 白色人物剪影
-            CrystalLensAvatarCircle(size: 225) {
+            // 陌生来电：100% 零雾度晶莹透明镜片自适应大头像 + 白色人物剪影
+            CrystalLensAvatarCircle(size: size) {
                 Image(systemName: "person.crop.circle.fill")
                     .resizable()
                     .scaledToFit()
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, .clear)
-                    .frame(width: 214, height: 214)
+                    .frame(width: size * (214.0 / 225.0), height: size * (214.0 / 225.0))
             }
         }
     }

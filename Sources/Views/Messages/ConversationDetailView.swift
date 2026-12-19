@@ -21,124 +21,141 @@ struct ConversationDetailView: View {
     var body: some View {
         Group {
             if let conversation {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 3) {
-                            // 顶部悬浮 60pt 头像 + 32pt 胶囊底缘位于 y≈149pt（安全区 106pt 下方留 48pt 呼吸空间）
-                            Color.clear
-                                .frame(height: 48)
+                // 动态读取视图实时安全区：
+                // - 传统直板机（如 iPhone 18 Pro）：顶部水平导航栏安全区 >= 80pt，头像顶缘精确对齐左上角返回键；
+                // - iPhone Duo（折叠外屏/内屏右侧竖排系统栏）：顶部无水平导航栏，改由原生 .safeAreaInset(edge: .top) 自动为滚动内容留出精准高度，彻底零重叠！
+                GeometryReader { rootGeo in
+                    let hasTopHorizontalNavBar = rootGeo.safeAreaInsets.top >= 80
+                    let topAnchorOffset = max(rootGeo.safeAreaInsets.top - 44, 16)
+                    // 60pt 头像 + 32pt 胶囊 - 5pt 压叠 = 87pt 视觉总高
+                    let extraScrollClearance: CGFloat = hasTopHorizontalNavBar
+                        ? max(14, (topAnchorOffset + 87) - rootGeo.safeAreaInsets.top + 8)
+                        : 6
 
-                            // 顶部短信渠道说明（与 iOS 27 信息风格一致）
-                            VStack(spacing: 3) {
-                                Text("短信 · 中国联通")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                if let firstDate = conversation.messages.first?.date {
-                                    Text(NativeTimeFormatter.detailDateTime(for: firstDate))
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                            .padding(.top, 6)
-                            .padding(.bottom, 12)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 3) {
+                                Color.clear
+                                    .frame(height: extraScrollClearance)
 
-                            let totalCount = conversation.messages.count
-                            ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { idx, msg in
-                                let isLastInGroup: Bool = {
-                                    guard idx + 1 < totalCount else { return true }
-                                    return conversation.messages[idx + 1].isFromMe != msg.isFromMe
-                                }()
-
-                                let showsTimeHeader: Bool = {
-                                    guard idx > 0 else { return false }
-                                    let prevDate = conversation.messages[idx - 1].date
-                                    return msg.date.timeIntervalSince(prevDate) > 1800
-                                }()
-
-                                if showsTimeHeader {
-                                    Text(NativeTimeFormatter.detailDateTime(for: msg.date))
-                                        .font(.caption2)
+                                // 顶部短信渠道说明（与 iOS 27 信息风格一致）
+                                VStack(spacing: 3) {
+                                    Text("短信 · 中国联通")
+                                        .font(.caption.weight(.medium))
                                         .foregroundStyle(.secondary)
-                                        .padding(.top, 12)
-                                        .padding(.bottom, 6)
-                                }
-
-                                MessageBubbleRow(
-                                    message: msg,
-                                    showsTail: isLastInGroup,
-                                    isLastOverall: idx == totalCount - 1,
-                                    onCopyOTP: { code in
-                                        store.copyVerificationCode(code, sender: conversation.senderName)
+                                    if let firstDate = conversation.messages.first?.date {
+                                        Text(NativeTimeFormatter.detailDateTime(for: firstDate))
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
                                     }
-                                )
-                                .offset(y: springCollisionOffset(index: idx, total: totalCount))
-                                .animation(
-                                    .interactiveSpring(
-                                        response: 0.28 + Double(min(idx, 8)) * 0.014,
-                                        dampingFraction: 0.66
-                                    ),
-                                    value: bounceState
-                                )
-                                .transition(
-                                    .asymmetric(
-                                        insertion: .scale(
-                                            scale: 0.42,
-                                            anchor: msg.isFromMe ? .bottomTrailing : .bottomLeading
-                                        )
-                                        .combined(with: .opacity)
-                                        .combined(with: .offset(y: 16)),
-                                        removal: .opacity
+                                }
+                                .padding(.top, 6)
+                                .padding(.bottom, 12)
+
+                                let totalCount = conversation.messages.count
+                                ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { idx, msg in
+                                    let isLastInGroup: Bool = {
+                                        guard idx + 1 < totalCount else { return true }
+                                        return conversation.messages[idx + 1].isFromMe != msg.isFromMe
+                                    }()
+
+                                    let showsTimeHeader: Bool = {
+                                        guard idx > 0 else { return false }
+                                        let prevDate = conversation.messages[idx - 1].date
+                                        return msg.date.timeIntervalSince(prevDate) > 1800
+                                    }()
+
+                                    if showsTimeHeader {
+                                        Text(NativeTimeFormatter.detailDateTime(for: msg.date))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .padding(.top, 12)
+                                            .padding(.bottom, 6)
+                                    }
+
+                                    MessageBubbleRow(
+                                        message: msg,
+                                        showsTail: isLastInGroup,
+                                        isLastOverall: idx == totalCount - 1,
+                                        onCopyOTP: { code in
+                                            store.copyVerificationCode(code, sender: conversation.senderName)
+                                        }
                                     )
-                                )
-                                .id(msg.id)
+                                    .offset(y: springCollisionOffset(index: idx, total: totalCount))
+                                    .animation(
+                                        .interactiveSpring(
+                                            response: 0.28 + Double(min(idx, 8)) * 0.014,
+                                            dampingFraction: 0.66
+                                        ),
+                                        value: bounceState
+                                    )
+                                    .transition(
+                                        .asymmetric(
+                                            insertion: .scale(
+                                                scale: 0.42,
+                                                anchor: msg.isFromMe ? .bottomTrailing : .bottomLeading
+                                            )
+                                            .combined(with: .opacity)
+                                            .combined(with: .offset(y: 16)),
+                                            removal: .opacity
+                                        )
+                                    )
+                                    .id(msg.id)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 14)
+                        }
+                        .scrollDismissesKeyboard(.interactively)
+                        .scrollEdgeEffectStyle(.soft, for: .top)
+                        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                        // 监听到顶/到底越界拉伸量，驱动气泡间弹簧撞击挤压与反弹
+                        .onScrollGeometryChange(for: ScrollBounceState.self) { geo in
+                            let topEdge = -geo.contentInsets.top
+                            let topOver = max(0, topEdge - geo.contentOffset.y)
+                            let maxOffsetY = max(topEdge, geo.contentSize.height - geo.containerSize.height + geo.contentInsets.bottom)
+                            let bottomOver = max(0, geo.contentOffset.y - maxOffsetY)
+                            return ScrollBounceState(
+                                topOverscroll: (min(topOver, 110)).rounded(),
+                                bottomOverscroll: (min(bottomOver, 110)).rounded()
+                            )
+                        } action: { _, newState in
+                            bounceState = newState
+                        }
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            if !hasTopHorizontalNavBar {
+                                floatingContactHeader(for: conversation)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 4)
+                                    .frame(maxWidth: .infinity)
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 14)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .scrollEdgeEffectStyle(.soft, for: .top)
-                    .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                    // 监听到顶/到底越界拉伸量，驱动气泡间弹簧撞击挤压与反弹
-                    .onScrollGeometryChange(for: ScrollBounceState.self) { geo in
-                        let topEdge = -geo.contentInsets.top
-                        let topOver = max(0, topEdge - geo.contentOffset.y)
-                        let maxOffsetY = max(topEdge, geo.contentSize.height - geo.containerSize.height + geo.contentInsets.bottom)
-                        let bottomOver = max(0, geo.contentOffset.y - maxOffsetY)
-                        // 量化为 1pt 步长，兼顾顺滑与性能
-                        return ScrollBounceState(
-                            topOverscroll: (min(topOver, 110)).rounded(),
-                            bottomOverscroll: (min(bottomOver, 110)).rounded()
-                        )
-                    } action: { _, newState in
-                        bounceState = newState
-                    }
-                    .safeAreaInset(edge: .bottom) {
-                        liquidGlassComposerBar(conversation: conversation)
-                    }
-                    // 严格对齐 iPhone 18 Pro 原生信息对话页顶栏实测坐标：
-                    // 用撑满顶部的容器 + .ignoresSafeArea(edges: .top) 锚定到屏幕 y=0，再下移 statusBarTopInset（~62pt），
-                    // 确保 58pt 头像顶缘与左上角返回键顶缘完全齐平，且不遮挡左右按钮及列表触摸！
-                    .overlay(alignment: .top) {
-                        VStack(spacing: 0) {
-                            floatingContactHeader(for: conversation)
-                                .padding(.top, Self.statusBarTopInset)
-                            Spacer(minLength: 0)
+                        .safeAreaInset(edge: .bottom) {
+                            liquidGlassComposerBar(conversation: conversation)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .ignoresSafeArea(edges: .top)
-                    }
-                    .onChange(of: conversation.messages.count) { _, _ in
-                        if let lastID = conversation.messages.last?.id {
-                            withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
+                        .overlay(alignment: .top) {
+                            if hasTopHorizontalNavBar {
+                                VStack(spacing: 0) {
+                                    floatingContactHeader(for: conversation)
+                                        .padding(.top, topAnchorOffset)
+                                    Spacer(minLength: 0)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                                .ignoresSafeArea(edges: .top)
+                            }
+                        }
+                        .onChange(of: conversation.messages.count) { _, _ in
+                            if let lastID = conversation.messages.last?.id {
+                                withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
+                                    proxy.scrollTo(lastID, anchor: .bottom)
+                                }
+                            }
+                        }
+                        .onAppear {
+                            store.markConversationRead(conversationID)
+                            if let lastID = conversation.messages.last?.id {
                                 proxy.scrollTo(lastID, anchor: .bottom)
                             }
-                        }
-                    }
-                    .onAppear {
-                        store.markConversationRead(conversationID)
-                        if let lastID = conversation.messages.last?.id {
-                            proxy.scrollTo(lastID, anchor: .bottom)
                         }
                     }
                 }
@@ -150,14 +167,6 @@ struct ConversationDetailView: View {
                 ContentUnavailableView("对话不存在", systemImage: "message.fill")
             }
         }
-    }
-
-    /// 读取当前窗口真实状态栏安全区高度（iPhone 18 Pro = 62pt），确保头像顶缘与左上角返回键完全齐平
-    private static var statusBarTopInset: CGFloat {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first
-        let top = keyWindow?.safeAreaInsets.top ?? 59
-        return max(top, 44)
     }
 
     @ViewBuilder

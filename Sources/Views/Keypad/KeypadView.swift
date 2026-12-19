@@ -14,10 +14,26 @@ struct KeypadView: View {
     @State private var dialState = KeypadDialState()
 
     var body: some View {
-        // 严格按实测 iPhone 18 Pro（402×874pt）原生拨号键盘截图精确定位：
-        // Row 1 顶缘 232.6pt，按键直径 78pt，列距 25pt，行距 17.5pt，绿键底缘距底栏 94pt
+        // 多设备全尺寸自适应（iPhone 18 Pro 402×874 / iPhone Duo 外屏 466×678 / iPhone Duo 内屏 669×951）：
+        // - 直板机：精确还原 78pt 按键、25pt 列距、17.5pt 行距、94pt 底栏抬高；
+        // - iPhone Duo（右侧竖排 Tab 栏 + 紧凑纵高）：按安全区真实宽高自动收敛按键与间距，去掉无意义的底部假留白，保持平衡居中！
         GeometryReader { geo in
-            let bottomLift = min(94, max(20, geo.size.height * 0.125))
+            let usableW = geo.size.width
+            let usableH = geo.size.height
+            let hasSideRail = geo.safeAreaInsets.trailing >= 44
+            let isCompactHeight = usableH < 680
+
+            let maxKeyByWidth = floor((usableW - 56) / 3.64)
+            let maxKeyByHeight: CGFloat = (hasSideRail && isCompactHeight)
+                ? min(70, floor((usableH - 180) / 5.9))
+                : floor((usableH - (hasSideRail ? 156 : 220)) / 5.75)
+            let keySize = min(78, max(56, min(maxKeyByWidth, maxKeyByHeight)))
+            let colSpacing = (keySize * (25.0 / 78.0)).rounded()
+            let rowSpacing = (keySize * (17.5 / 78.0)).rounded()
+            let headerHeight: CGFloat = isCompactHeight ? 56 : 70
+            let bottomLift: CGFloat = hasSideRail
+                ? max(16, usableH * 0.035)
+                : min(94, max(20, usableH * 0.125))
 
             VStack(spacing: 0) {
                 GatewayStatusPillButton(
@@ -27,16 +43,19 @@ struct KeypadView: View {
                 ) {
                     store.showingDeviceSheet = true
                 }
-                .padding(.top, 8)
+                .padding(.top, hasSideRail ? 12 : 8)
 
-                Spacer(minLength: 8)
+                Spacer(minLength: isCompactHeight ? 6 : 8)
 
-                KeypadNumberHeader(dialState: dialState)
-                    .frame(height: 70)
-                    .padding(.bottom, 10)
+                KeypadNumberHeader(dialState: dialState, isCompact: isCompactHeight)
+                    .frame(height: headerHeight)
+                    .padding(.bottom, isCompactHeight ? 6 : 10)
 
-                VStack(spacing: 17.5) {
+                VStack(spacing: rowSpacing) {
                     KeypadDigitGrid(
+                        buttonSize: keySize,
+                        colSpacing: colSpacing,
+                        rowSpacing: rowSpacing,
                         onDigit: { digit in
                             // 已按要求取消拨号键盘马达震动，仅保留原生 DTMF 键音与零延迟入屏
                             DTMFTonePlayer.play(for: digit)
@@ -50,18 +69,22 @@ struct KeypadView: View {
                         }
                     )
 
-                    HStack(spacing: 25) {
+                    HStack(spacing: colSpacing) {
                         Color.clear
-                            .frame(width: 78, height: 78)
+                            .frame(width: keySize, height: keySize)
 
-                        KeypadCallGlassButton {
+                        KeypadCallGlassButton(buttonSize: keySize) {
                             triggerCall()
                         }
 
-                        KeypadBackspaceSlot(dialState: dialState)
+                        KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
                     }
                 }
                 .padding(.bottom, bottomLift)
+
+                if hasSideRail {
+                    Spacer(minLength: 4)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemBackground))
@@ -86,6 +109,7 @@ struct KeypadView: View {
 private struct KeypadNumberHeader: View {
     @Environment(AppStore.self) private var store
     let dialState: KeypadDialState
+    var isCompact: Bool = false
 
     private var matchedContact: PhoneContact? {
         store.contact(matching: dialState.dialedNumber)
@@ -94,7 +118,7 @@ private struct KeypadNumberHeader: View {
     var body: some View {
         VStack(spacing: 4) {
             Text(dialState.dialedNumber.isEmpty ? " " : formattedDisplay(dialState.dialedNumber))
-                .font(.system(size: 36, weight: .regular, design: .default))
+                .font(.system(size: isCompact ? 30 : 36, weight: .regular, design: .default))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.45)
@@ -152,6 +176,9 @@ private struct KeypadNumberHeader: View {
 }
 
 private struct KeypadDigitGrid: View {
+    var buttonSize: CGFloat = 78
+    var colSpacing: CGFloat = 25
+    var rowSpacing: CGFloat = 17.5
     let onDigit: (String) -> Void
     let onLongPressZero: () -> Void
 
@@ -163,13 +190,14 @@ private struct KeypadDigitGrid: View {
     ]
 
     var body: some View {
-        VStack(spacing: 17.5) {
+        VStack(spacing: rowSpacing) {
             ForEach(keys.indices, id: \.self) { rowIndex in
-                HStack(spacing: 25) {
+                HStack(spacing: colSpacing) {
                     ForEach(keys[rowIndex], id: \.digit) { item in
                         KeypadGlassDigitButton(
                             digit: item.digit,
                             letters: item.letters,
+                            buttonSize: buttonSize,
                             onTouchDown: { onDigit(item.digit) },
                             onLongPressZero: item.digit == "0" ? onLongPressZero : nil
                         )
@@ -342,6 +370,7 @@ struct KeypadGlassDigitButton: View {
 
 /// 绿色拨号键同样采用直连 UIKit touchesBegan/touchesMoved 0ms 跟手触发 + 方向拖拽微形变 + 丝滑液态玻璃回弹
 private struct KeypadCallGlassButton: View {
+    var buttonSize: CGFloat = 78
     let onCall: () -> Void
 
     @State private var isTouching = false
@@ -383,10 +412,10 @@ private struct KeypadCallGlassButton: View {
                     .fill(Color.white.opacity(isSwollen ? 0.18 : 0.0))
 
                 Image(systemName: "phone.fill")
-                    .font(.system(size: 31, weight: .semibold))
+                    .font(.system(size: buttonSize * (31.0 / 78.0), weight: .semibold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 78, height: 78)
+            .frame(width: buttonSize, height: buttonSize)
             .scaleEffect(x: dragScaleX, y: dragScaleY)
             .offset(dragOffset)
 
@@ -426,7 +455,7 @@ private struct KeypadCallGlassButton: View {
                     }
                 }
             )
-            .frame(width: 78, height: 78)
+            .frame(width: buttonSize, height: buttonSize)
         }
         .accessibilityElement()
         .accessibilityLabel("呼叫")
@@ -488,6 +517,7 @@ private struct ZeroLatencyTouchSensor: UIViewRepresentable {
 
 private struct KeypadBackspaceSlot: View {
     let dialState: KeypadDialState
+    var buttonSize: CGFloat = 78
 
     var body: some View {
         Group {
@@ -496,9 +526,9 @@ private struct KeypadBackspaceSlot: View {
                     dialState.dialedNumber.removeLast()
                 } label: {
                     Image(systemName: "delete.left.fill")
-                        .font(.system(size: 24, weight: .medium))
+                        .font(.system(size: buttonSize * (24.0 / 78.0), weight: .medium))
                         .foregroundStyle(.secondary)
-                        .frame(width: 78, height: 78)
+                        .frame(width: buttonSize, height: buttonSize)
                 }
                 .buttonStyle(.plain)
                 .simultaneousGesture(
@@ -508,7 +538,7 @@ private struct KeypadBackspaceSlot: View {
                 )
             } else {
                 Color.clear
-                    .frame(width: 78, height: 78)
+                    .frame(width: buttonSize, height: buttonSize)
             }
         }
     }
