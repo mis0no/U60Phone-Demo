@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainTabView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var previousNonSearchTab: AppTab = .calls
 
     var body: some View {
@@ -38,7 +39,8 @@ struct MainTabView: View {
                 }
             }
             .tabViewSearchActivation(.searchTabSelection)
-            .tabBarMinimizeBehavior(.onScrollDown)
+            // 使用系统 .automatic 保持折叠/展开切换全过程 Tab 栏形态恒定，杜绝开合时角标红点脱轨飞出
+            .tabBarMinimizeBehavior(.automatic)
             .onChange(of: store.selectedTab) { oldTab, newTab in
                 if newTab == .search {
                     if oldTab != .search {

@@ -59,6 +59,7 @@ struct PhoneContact: Identifiable, Hashable {
     var notes: String
     let sortKey: String
     let resolvedMonogram: String
+    let t9SearchKey: String
 
     init(
         id: UUID = UUID(),
@@ -107,6 +108,7 @@ struct PhoneContact: Identifiable, Hashable {
             familyName: familyName,
             avatarInitials: avatarInitials
         )
+        self.t9SearchKey = Self.computeT9Key(for: name)
     }
 
     var filterMembershipKey: String {
@@ -166,6 +168,44 @@ struct PhoneContact: Identifiable, Hashable {
             return String(letter)
         }
         return "#"
+    }
+
+    /// 预计算 T9 拨号检索键（中文转无声调拼音 + 英文原字母 -> 标准电话键位 2-9，同时拼接首字母缩写），支持展开态拨号盘毫秒级检索
+    private static func computeT9Key(for name: String) -> String {
+        let mutable = NSMutableString(string: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        CFStringTransform(mutable, nil, kCFStringTransformToLatin, false)
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        let latin = String(mutable).lowercased()
+
+        func mapChar(_ ch: Character) -> Character? {
+            switch ch {
+            case "a", "b", "c": return "2"
+            case "d", "e", "f": return "3"
+            case "g", "h", "i": return "4"
+            case "j", "k", "l": return "5"
+            case "m", "n", "o": return "6"
+            case "p", "q", "r", "s": return "7"
+            case "t", "u", "v": return "8"
+            case "w", "x", "y", "z": return "9"
+            case "0"..."9": return ch
+            default: return nil
+            }
+        }
+
+        let words = latin.split { !$0.isLetter && !$0.isNumber }
+        var fullDigits = ""
+        var initialDigits = ""
+        for word in words {
+            if let first = word.first, let d = mapChar(first) {
+                initialDigits.append(d)
+            }
+            for ch in word {
+                if let d = mapChar(ch) {
+                    fullDigits.append(d)
+                }
+            }
+        }
+        return "\(fullDigits) \(initialDigits)"
     }
 }
 

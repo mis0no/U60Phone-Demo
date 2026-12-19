@@ -66,8 +66,13 @@ struct CallsView: View {
     }
 
     var body: some View {
-        // 单一原生 NavigationSplitView + 原生 List(selection:)：零双树销毁、零写死栏宽、原生折痕双栏自适应
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        // 单一原生 NavigationSplitView + 原生 List(selection:)：
+        // 严格对齐 Apple iPhone Duo 通话规范：展开态左/右严格 50% / 50% 折痕分栏（对齐官方实测 512/1024）+ 深灰圆角选中胶囊，折叠态单栏推栈。
+        GeometryReader { splitGeo in
+            let fullScreenWidth = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
+            let hingeWidth = max(290, floor(fullScreenWidth * 0.5))
+
+            NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: isSelecting ? .constant(nil as UUID?) : $selectedRecordID) {
                 Section {
                     if filteredRecords.isEmpty {
@@ -81,11 +86,13 @@ struct CallsView: View {
                     } else {
                         ForEach(Array(filteredRecords.enumerated()), id: \.element.id) { index, record in
                             let matchedContact = store.contact(matching: record.phoneNumber)
+                            let isSplitSelected = (horizontalSizeClass == .regular && !isSelecting && activeDetailRecord?.id == record.id)
                             CallRecordRow(
                                 record: record,
                                 matchedContact: matchedContact,
                                 isSelecting: isSelecting,
                                 isSelected: selectedIDs.contains(record.id),
+                                isSplitSelected: isSplitSelected,
                                 onToggleSelect: {
                                     toggleSelection(record.id)
                                 },
@@ -99,8 +106,9 @@ struct CallsView: View {
                             )
                             .tag(record.id)
                             .listRowInsets(EdgeInsets())
-                            .listRowSeparator(index == 0 ? .hidden : .visible, edges: .top)
-                            .listRowSeparator(.visible, edges: .bottom)
+                            .listRowBackground(horizontalSizeClass == .regular ? Color.clear : nil)
+                            .listRowSeparator((index == 0 || isSplitSelected) ? .hidden : .visible, edges: .top)
+                            .listRowSeparator(isSplitSelected ? .hidden : .visible, edges: .bottom)
                             // 严格复刻参考图 2 通话长按扩展菜单（除 Ask Siri 外全部保留并实装功能）
                             .contextMenu {
                                 Section {
@@ -161,6 +169,11 @@ struct CallsView: View {
                 }
             }
             .listStyle(.plain)
+            .navigationSplitViewColumnWidth(
+                min: max(280, hingeWidth - 8),
+                ideal: hingeWidth,
+                max: max(320, hingeWidth + 8)
+            )
             .navigationLinkIndicatorVisibility(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
@@ -273,8 +286,13 @@ struct CallsView: View {
         }
         .onChange(of: horizontalSizeClass) { _, newClass in
             if newClass == .regular && selectedRecordID == nil {
-                selectedRecordID = filteredRecords.first?.id
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    selectedRecordID = filteredRecords.first?.id
+                }
             }
+        }
         }
         .sheet(item: $addToExistingTarget) { target in
             AddToExistingContactSheet(phoneNumber: target.phoneNumber) { contact in
@@ -414,6 +432,7 @@ private struct CallRecordRow: View {
     let matchedContact: PhoneContact?
     let isSelecting: Bool
     let isSelected: Bool
+    var isSplitSelected: Bool = false
     let onToggleSelect: () -> Void
     let onCallTap: () -> Void
 
@@ -441,6 +460,14 @@ private struct CallRecordRow: View {
                 }
                 .buttonStyle(.borderless)
                 .padding(.trailing, 16)
+            }
+        }
+        .background {
+            if isSplitSelected {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemFill))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
             }
         }
     }

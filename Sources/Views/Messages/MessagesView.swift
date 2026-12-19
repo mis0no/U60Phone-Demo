@@ -55,8 +55,12 @@ struct MessagesView: View {
     var body: some View {
         // 单一原生 NavigationSplitView + 原生 List(selection:)：
         // - 彻底移除 if/else 双树切换与手动 tabBarVisibility，开合屏幕时 TabView 与角标红点 100% 稳定无错位；
-        // - 折叠态自动单栏推栈，展开态由系统按 iPhone Duo 折痕自动分栏并原生渲染蓝色圆角选中胶囊！
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        // - 严格对齐 Apple iPhone Duo 信息规范：展开态左栏 36.5% + 圆角系统蓝选中胶囊，折叠态自动单栏推栈。
+        GeometryReader { splitGeo in
+            let fullScreenWidth = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
+            let sidebarWidth = max(270, min(365, floor(fullScreenWidth * 0.365)))
+
+            NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: isSelecting ? .constant(nil as UUID?) : $selectedConversationID) {
                 // 最新验证码极速识别卡片（多选模式下隐藏保持列表整洁）
                 if !isSelecting, let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
@@ -91,6 +95,7 @@ struct MessagesView: View {
                         ForEach(listConversations) { conv in
                             let matchedContact = store.contact(matching: conv.phoneNumber)
                             let isMultiSelected = isSelecting && selectedIDs.contains(conv.id)
+                            let isSplitSelected = (horizontalSizeClass == .regular && !isSelecting && activeDetailConversationID == conv.id)
 
                             Group {
                                 if isSelecting {
@@ -101,7 +106,8 @@ struct MessagesView: View {
                                             conversation: conv,
                                             matchedContact: matchedContact,
                                             isSelecting: true,
-                                            isSelected: isMultiSelected
+                                            isSelected: isMultiSelected,
+                                            isSplitSelected: false
                                         )
                                     }
                                     .buttonStyle(.plain)
@@ -111,7 +117,8 @@ struct MessagesView: View {
                                             conversation: conv,
                                             matchedContact: matchedContact,
                                             isSelecting: false,
-                                            isSelected: false
+                                            isSelected: false,
+                                            isSplitSelected: isSplitSelected
                                         )
                                     }
                                     .navigationLinkIndicatorVisibility(.hidden)
@@ -125,7 +132,12 @@ struct MessagesView: View {
                             }
                             .tag(conv.id)
                             .listRowInsets(EdgeInsets())
-                            .listRowBackground(isMultiSelected ? Color(uiColor: .secondarySystemFill) : nil)
+                            .listRowSeparator(isSplitSelected ? .hidden : .visible)
+                            .listRowBackground(
+                                isMultiSelected
+                                    ? Color(uiColor: .secondarySystemFill)
+                                    : (horizontalSizeClass == .regular ? Color.clear : nil)
+                            )
                             // 左侧滑出系统蓝「标为已读/未读」（多选模式下禁用侧滑）
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                 if !isSelecting {
@@ -165,12 +177,16 @@ struct MessagesView: View {
                 }
             }
             .listStyle(.plain)
+            .navigationSplitViewColumnWidth(
+                min: max(250, sidebarWidth - 12),
+                ideal: sidebarWidth,
+                max: max(290, sidebarWidth + 12)
+            )
             .navigationLinkIndicatorVisibility(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
             .navigationBarTitleDisplayMode(.large)
-            .toolbar(isSelecting && horizontalSizeClass == .compact ? .hidden : .visible, for: .tabBar)
             .safeAreaInset(edge: .bottom) {
                 if isSelecting {
                     selectionBottomBar
@@ -195,10 +211,10 @@ struct MessagesView: View {
                 filterMode = .all
                 openConversation(pendingID)
             }
-            .onChange(of: selectedConversationID) { _, activeID in
-                if let activeID {
-                    store.markConversationRead(activeID)
-                }
+            .onChange(of: selectedConversationID) { oldID, activeID in
+                // 仅当用户主动切换会话时才立即清除未读红点；展开屏幕从 nil 自动填充默认预览时绝不在开合帧内改动 TabView .badge！
+                guard let activeID, oldID != nil || horizontalSizeClass == .compact else { return }
+                store.markConversationRead(activeID)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -297,8 +313,13 @@ struct MessagesView: View {
         .navigationSplitViewStyle(.balanced)
         .onChange(of: horizontalSizeClass) { _, newClass in
             if newClass == .regular && selectedConversationID == nil {
-                selectedConversationID = store.conversations.first?.id
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    selectedConversationID = store.conversations.first?.id
+                }
             }
+        }
         }
         .sheet(isPresented: $showingNewMessageSheet) {
             NewMessageSheet { openedID in
@@ -775,6 +796,7 @@ private struct ConversationRow: View {
     let matchedContact: PhoneContact?
     var isSelecting: Bool = false
     var isSelected: Bool = false
+    var isSplitSelected: Bool = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
@@ -787,7 +809,7 @@ private struct ConversationRow: View {
                     .padding(.trailing, 14)
             } else {
                 Circle()
-                    .fill(conversation.unreadCount > 0 ? Color.blue : Color.clear)
+                    .fill(conversation.unreadCount > 0 ? (isSplitSelected ? Color.white : Color.blue) : Color.clear)
                     .frame(width: 10, height: 10)
                     .padding(.leading, 8)
                     .padding(.trailing, 8)
@@ -812,7 +834,7 @@ private struct ConversationRow: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(conversation.senderName)
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(isSplitSelected ? Color.white : Color.primary)
                         .lineLimit(1)
 
                     Spacer(minLength: 8)
@@ -821,9 +843,9 @@ private struct ConversationRow: View {
                         if let date = conversation.lastMessage?.date {
                             Text(NativeTimeFormatter.shortLabel(for: date))
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(isSplitSelected ? Color.white.opacity(0.85) : Color.secondary)
                         }
-                        if !isSelecting {
+                        if !isSelecting && !isSplitSelected {
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.tertiary)
@@ -834,7 +856,7 @@ private struct ConversationRow: View {
                 HStack(alignment: .top, spacing: 6) {
                     Text(conversation.lastMessage?.text ?? "暂无消息")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isSplitSelected ? Color.white.opacity(0.88) : Color.secondary)
                         .lineLimit(2, reservesSpace: true)
 
                     Spacer(minLength: 4)
@@ -842,7 +864,7 @@ private struct ConversationRow: View {
                     if conversation.isMuted {
                         Image(systemName: "bell.slash.fill")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(isSplitSelected ? Color.white.opacity(0.82) : Color.secondary)
                     }
                 }
             }
@@ -853,6 +875,14 @@ private struct ConversationRow: View {
         .padding(.trailing, 16)
         .padding(.vertical, 10)
         .frame(minHeight: 86, alignment: .center)
+        .background {
+            if isSplitSelected {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color.blue)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+            }
+        }
         .contentShape(Rectangle())
     }
 }

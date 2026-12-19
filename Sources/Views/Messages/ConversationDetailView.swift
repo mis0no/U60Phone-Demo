@@ -27,6 +27,7 @@ struct ConversationDetailView: View {
                 // - iPhone Duo（折叠外屏/内屏右侧竖排系统栏）：顶部无水平导航栏，改由原生 .safeAreaInset(edge: .top) 自动为滚动内容留出精准高度，彻底零重叠！
                 GeometryReader { rootGeo in
                     let isRegularSplit = (horizontalSizeClass == .regular)
+                    let hasSideRail = rootGeo.safeAreaInsets.trailing >= 44
                     let hasTopHorizontalNavBar = !isRegularSplit && rootGeo.safeAreaInsets.top >= 80
                     let topAnchorOffset = max(rootGeo.safeAreaInsets.top - 44, 16)
                     // 60pt 头像 + 32pt 胶囊 - 5pt 压叠 = 87pt 视觉总高
@@ -154,16 +155,19 @@ struct ConversationDetailView: View {
                             }
                         }
                         .onAppear {
-                            store.markConversationRead(conversationID)
+                            // 仅在紧凑单栏推入时立即标为已读；展开双栏自动挂载默认预览页时不在开合帧内改动 Tab badge，避免红点飞出
+                            if horizontalSizeClass == .compact {
+                                store.markConversationRead(conversationID)
+                            }
                             if let lastID = conversation.messages.last?.id {
                                 proxy.scrollTo(lastID, anchor: .bottom)
                             }
                         }
                     }
+                    // 仅在传统直板底栏隐藏 Tab 栏；iPhone Duo（折叠与展开均为右侧竖排 Tab 栏）全程保持 .automatic，绝不因推栈/开合触发 TabBar 隐显动画导致角标红点飞出
+                    .toolbar((horizontalSizeClass == .compact && !hasSideRail) ? .hidden : .automatic, for: .tabBar)
                 }
                 .navigationBarTitleDisplayMode(.inline)
-                // 仅在单栏紧凑态隐藏底栏；展开双栏保持 TabView 与角标红点 100% 稳定无闪烁！
-                .toolbar(horizontalSizeClass == .compact ? .hidden : .visible, for: .tabBar)
                 .toolbar {
                     if horizontalSizeClass == .regular {
                         ToolbarItem(placement: .topBarLeading) {

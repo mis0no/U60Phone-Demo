@@ -3,3 +3,16 @@
 "tab.messages" = "Messages";
 "tab.contacts" = "Contacts";
 "tab.keypad" = "Keypad";
+"通话" = "Calls";
+"信息" = "Messages";
+"通讯录" = "Contacts";
+"拨号键盘" = "Keypad";
+"电话号码" = "Phone Numbers";
+"姓名" = "Names";
+"查看全部" = "See All";
+"收起" = "Show Less";
+"最近通话" = "Recents";
+"无匹配联系人" = "No Matching Contacts";
+"新建联系人" = "New Contact";
+"发送短信" = "Send Message";
+"添加到通讯录" = "Add to Contacts";

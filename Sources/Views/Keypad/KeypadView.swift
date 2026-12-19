@@ -11,87 +11,205 @@ private final class KeypadDialState {
 
 struct KeypadView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var dialState = KeypadDialState()
+    @State private var showingNewContactSheet = false
 
     var body: some View {
-        // 多设备全尺寸自适应（iPhone 18 Pro 402×874 / iPhone Duo 外屏 466×678 / iPhone Duo 内屏 669×951）：
-        // - 直板机：精确还原 78pt 按键、25pt 列距、17.5pt 行距、94pt 底栏抬高；
-        // - iPhone Duo（右侧竖排 Tab 栏 + 紧凑纵高）：按安全区真实宽高自动收敛按键与间距，去掉无意义的底部假留白，保持平衡居中！
+        // 多设备全尺寸自适应：
+        // - iPhone Duo 展开态（horizontalSizeClass == .regular）：严格 1:1 遵循 Apple 官方分栏规范——
+        //   左 50% 纯黑/纯白实时 T9 检索预览（电话号码 + 查看全部 / 姓名 + 查看全部），右 50% 浮层灰拨号盘（含左下角新建联系人键），分割线精确落在屏幕物理折痕 50%！
+        // - 直板机 iPhone 18 Pro / iPhone Duo 折叠态（.compact）：保持单栏自适应拨号键盘。
         GeometryReader { geo in
-            let usableW = geo.size.width
-            let usableH = geo.size.height
-            let hasSideRail = geo.safeAreaInsets.trailing >= 44
-            let isCompactHeight = usableH < 680
+            if horizontalSizeClass == .regular {
+                let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+                let hingeW = floor(fullW * 0.5)
+                let leftPaneW = max(240, hingeW - geo.safeAreaInsets.leading)
+                let rightUsableW = max(230, geo.size.width - leftPaneW)
 
-            let maxKeyByWidth = floor((usableW - 56) / 3.64)
-            let maxKeyByHeight: CGFloat = (hasSideRail && isCompactHeight)
-                ? min(70, floor((usableH - 180) / 5.9))
-                : floor((usableH - (hasSideRail ? 156 : 220)) / 5.75)
-            let keySize = min(78, max(56, min(maxKeyByWidth, maxKeyByHeight)))
-            let colSpacing = (keySize * (25.0 / 78.0)).rounded()
-            let rowSpacing = (keySize * (17.5 / 78.0)).rounded()
-            let headerHeight: CGFloat = isCompactHeight ? 56 : 70
-            let bottomLift: CGFloat = hasSideRail
-                ? max(16, usableH * 0.035)
-                : min(94, max(20, usableH * 0.125))
+                ZStack {
+                    HStack(spacing: 0) {
+                        Color(uiColor: .systemBackground)
+                            .frame(width: hingeW)
+                        Color(uiColor: .secondarySystemBackground)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                GatewayStatusPillButton(
-                    latencyMs: store.gateway.relayLatencyMs,
-                    imsRegistered: store.gateway.imsRegistered,
-                    inToolbar: false
-                ) {
-                    store.showingDeviceSheet = true
-                }
-                .padding(.top, hasSideRail ? 12 : 8)
-
-                Spacer(minLength: isCompactHeight ? 6 : 8)
-
-                KeypadNumberHeader(dialState: dialState, isCompact: isCompactHeight)
-                    .frame(height: headerHeight)
-                    .padding(.bottom, isCompactHeight ? 6 : 10)
-
-                VStack(spacing: rowSpacing) {
-                    KeypadDigitGrid(
-                        buttonSize: keySize,
-                        colSpacing: colSpacing,
-                        rowSpacing: rowSpacing,
-                        onDigit: { digit in
-                            // 已按要求取消拨号键盘马达震动，仅保留原生 DTMF 键音与零延迟入屏
-                            DTMFTonePlayer.play(for: digit)
-                            dialState.dialedNumber.append(digit)
-                        },
-                        onLongPressZero: {
-                            if dialState.dialedNumber.hasSuffix("0") {
-                                dialState.dialedNumber.removeLast()
+                    HStack(spacing: 0) {
+                        KeypadSearchPreviewPane(
+                            dialState: dialState,
+                            onRequestAddContact: {
+                                showingNewContactSheet = true
                             }
-                            dialState.dialedNumber.append("+")
-                        }
-                    )
+                        )
+                        .frame(width: leftPaneW)
+                        .frame(maxHeight: .infinity)
 
-                    HStack(spacing: colSpacing) {
-                        Color.clear
-                            .frame(width: keySize, height: keySize)
-
-                        KeypadCallGlassButton(buttonSize: keySize) {
-                            triggerCall()
-                        }
-
-                        KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
+                        regularRightKeypadPane(usableW: rightUsableW, usableH: geo.size.height)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .padding(.bottom, bottomLift)
-
-                if hasSideRail {
-                    Spacer(minLength: 4)
-                }
+            } else {
+                compactKeypadLayout(geo: geo)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemBackground))
         }
         .onAppear {
             DTMFTonePlayer.warmUp()
         }
+        .sheet(isPresented: $showingNewContactSheet) {
+            SystemNewContactSheet(prefillPhone: dialState.dialedNumber) { created in
+                showingNewContactSheet = false
+                if let created {
+                    store.addContact(created)
+                    Task {
+                        await store.syncSystemContacts()
+                    }
+                }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// iPhone Duo 展开态右 50% 拨号盘面板（精确复刻 Apple 官方布局：顶居中号码 + 12 键 + [新建联系人 / 绿色呼叫 / 退格]）
+    private func regularRightKeypadPane(usableW: CGFloat, usableH: CGFloat) -> some View {
+        let maxKeyByWidth = floor((usableW - 44) / 3.64)
+        let maxKeyByHeight = floor((usableH - 165) / 5.75)
+        let keySize = min(76, max(54, min(maxKeyByWidth, maxKeyByHeight)))
+        let colSpacing = (keySize * (24.0 / 76.0)).rounded()
+        let rowSpacing = (keySize * (17.0 / 76.0)).rounded()
+
+        return VStack(spacing: 0) {
+            GatewayStatusPillButton(
+                latencyMs: store.gateway.relayLatencyMs,
+                imsRegistered: store.gateway.imsRegistered,
+                inToolbar: false
+            ) {
+                store.showingDeviceSheet = true
+            }
+            .padding(.top, 10)
+
+            Spacer(minLength: 10)
+
+            KeypadSplitNumberDisplay(dialState: dialState)
+                .frame(height: 54)
+                .padding(.bottom, 12)
+
+            VStack(spacing: rowSpacing) {
+                KeypadDigitGrid(
+                    buttonSize: keySize,
+                    colSpacing: colSpacing,
+                    rowSpacing: rowSpacing,
+                    onDigit: { digit in
+                        DTMFTonePlayer.play(for: digit)
+                        dialState.dialedNumber.append(digit)
+                    },
+                    onLongPressZero: {
+                        if dialState.dialedNumber.hasSuffix("0") {
+                            dialState.dialedNumber.removeLast()
+                        }
+                        dialState.dialedNumber.append("+")
+                    }
+                )
+
+                HStack(spacing: colSpacing) {
+                    KeypadAddContactSlot(
+                        dialState: dialState,
+                        buttonSize: keySize,
+                        onAddContact: {
+                            showingNewContactSheet = true
+                        }
+                    )
+
+                    KeypadCallGlassButton(buttonSize: keySize) {
+                        triggerCall()
+                    }
+
+                    KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
+                }
+            }
+
+            Spacer(minLength: 16)
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private func compactKeypadLayout(geo: GeometryProxy) -> some View {
+        let usableW = geo.size.width
+        let usableH = geo.size.height
+        let hasSideRail = geo.safeAreaInsets.trailing >= 44
+        let isCompactHeight = usableH < 680
+
+        let maxKeyByWidth = floor((usableW - 56) / 3.64)
+        let maxKeyByHeight: CGFloat = (hasSideRail && isCompactHeight)
+            ? min(70, floor((usableH - 180) / 5.9))
+            : floor((usableH - (hasSideRail ? 156 : 220)) / 5.75)
+        let keySize = min(78, max(56, min(maxKeyByWidth, maxKeyByHeight)))
+        let colSpacing = (keySize * (25.0 / 78.0)).rounded()
+        let rowSpacing = (keySize * (17.5 / 78.0)).rounded()
+        let headerHeight: CGFloat = isCompactHeight ? 56 : 70
+        let bottomLift: CGFloat = hasSideRail
+            ? max(16, usableH * 0.035)
+            : min(94, max(20, usableH * 0.125))
+
+        return VStack(spacing: 0) {
+            GatewayStatusPillButton(
+                latencyMs: store.gateway.relayLatencyMs,
+                imsRegistered: store.gateway.imsRegistered,
+                inToolbar: false
+            ) {
+                store.showingDeviceSheet = true
+            }
+            .padding(.top, hasSideRail ? 12 : 8)
+
+            Spacer(minLength: isCompactHeight ? 6 : 8)
+
+            KeypadNumberHeader(dialState: dialState, isCompact: isCompactHeight)
+                .frame(height: headerHeight)
+                .padding(.bottom, isCompactHeight ? 6 : 10)
+
+            VStack(spacing: rowSpacing) {
+                KeypadDigitGrid(
+                    buttonSize: keySize,
+                    colSpacing: colSpacing,
+                    rowSpacing: rowSpacing,
+                    onDigit: { digit in
+                        // 已按要求取消拨号键盘马达震动，仅保留原生 DTMF 键音与零延迟入屏
+                        DTMFTonePlayer.play(for: digit)
+                        dialState.dialedNumber.append(digit)
+                    },
+                    onLongPressZero: {
+                        if dialState.dialedNumber.hasSuffix("0") {
+                            dialState.dialedNumber.removeLast()
+                        }
+                        dialState.dialedNumber.append("+")
+                    }
+                )
+
+                HStack(spacing: colSpacing) {
+                    KeypadAddContactSlot(
+                        dialState: dialState,
+                        buttonSize: keySize,
+                        onAddContact: {
+                            showingNewContactSheet = true
+                        }
+                    )
+
+                    KeypadCallGlassButton(buttonSize: keySize) {
+                        triggerCall()
+                    }
+
+                    KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
+                }
+            }
+            .padding(.bottom, bottomLift)
+
+            if hasSideRail {
+                Spacer(minLength: 4)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private func triggerCall() {
@@ -103,6 +221,404 @@ struct KeypadView: View {
             return
         }
         store.startOutgoingCall(number: dialState.dialedNumber)
+    }
+}
+
+/// 展开态右栏纯号码顶显（与 Apple iPhone Duo 拨号页一致：大字号等宽数字居中，长按复制/粘贴）
+private struct KeypadSplitNumberDisplay: View {
+    @Environment(AppStore.self) private var store
+    let dialState: KeypadDialState
+
+    var body: some View {
+        Text(dialState.dialedNumber.isEmpty ? " " : formattedDisplay(dialState.dialedNumber))
+            .font(.system(size: 38, weight: .regular))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.45)
+            .padding(.horizontal, 20)
+            .contextMenu {
+                if !dialState.dialedNumber.isEmpty {
+                    Button("复制号码") {
+                        UIPasteboard.general.string = dialState.dialedNumber
+                        store.showToast("已复制号码")
+                    }
+                }
+                if let pasted = UIPasteboard.general.string, !pasted.isEmpty {
+                    Button("粘贴号码") {
+                        dialState.dialedNumber = pasted.filter { $0.isNumber || $0 == "+" || $0 == "*" || $0 == "#" }
+                    }
+                }
+            }
+    }
+
+    private func formattedDisplay(_ raw: String) -> String {
+        if raw.count == 11 && raw.hasPrefix("1") && raw.allSatisfy(\.isNumber) {
+            return "\(raw.prefix(3)) \(raw.dropFirst(3).prefix(4)) \(raw.suffix(4))"
+        }
+        return raw
+    }
+}
+
+/// 展开态左 50% 实时拨号检索预览面板（严格复刻 iPhone Duo 原生「电话号码 + 查看全部」与「姓名 + 查看全部」T9 检索）
+private struct KeypadSearchPreviewPane: View {
+    @Environment(AppStore.self) private var store
+    let dialState: KeypadDialState
+    let onRequestAddContact: () -> Void
+
+    @State private var showAllPhoneMatches = false
+    @State private var showAllNameMatches = false
+
+    private struct PhoneMatchItem: Identifiable {
+        let id: String
+        let contact: PhoneContact
+        let matchedNumber: String
+    }
+
+    private var queryDigits: String {
+        dialState.dialedNumber.filter(\.isNumber)
+    }
+
+    private var phoneMatches: [PhoneMatchItem] {
+        guard !queryDigits.isEmpty else { return [] }
+        var results: [PhoneMatchItem] = []
+        for contact in store.contacts {
+            if let entry = contact.allPhoneNumbers.first(where: {
+                $0.number.filter(\.isNumber).contains(queryDigits)
+            }) {
+                results.append(PhoneMatchItem(id: "\(contact.id.uuidString)-\(entry.number)", contact: contact, matchedNumber: entry.number))
+            }
+        }
+        return results
+    }
+
+    private var nameMatches: [PhoneContact] {
+        guard !queryDigits.isEmpty else { return [] }
+        let phoneMatchedIDs = Set(phoneMatches.map(\.contact.id))
+        return store.contacts.filter { contact in
+            !phoneMatchedIDs.contains(contact.id) && contact.t9SearchKey.contains(queryDigits)
+        }
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if queryDigits.isEmpty {
+                    recentQuickDialSection
+                } else if phoneMatches.isEmpty && nameMatches.isEmpty {
+                    noMatchesEmptySection
+                } else {
+                    if !phoneMatches.isEmpty {
+                        phoneMatchesSection
+                    }
+                    if !nameMatches.isEmpty {
+                        nameMatchesSection
+                            .padding(.top, phoneMatches.isEmpty ? 0 : 22)
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 18)
+            .padding(.bottom, 28)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .onChange(of: dialState.dialedNumber) { _, _ in
+            showAllPhoneMatches = false
+            showAllNameMatches = false
+        }
+    }
+
+    private var phoneMatchesSection: some View {
+        let visible = showAllPhoneMatches ? phoneMatches : Array(phoneMatches.prefix(5))
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("电话号码")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if phoneMatches.count > 5 {
+                    Button(showAllPhoneMatches ? "收起" : "查看全部") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAllPhoneMatches.toggle()
+                        }
+                    }
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(.blue)
+                }
+            }
+            .padding(.bottom, 10)
+
+            ForEach(Array(visible.enumerated()), id: \.element.id) { idx, item in
+                searchResultRow(
+                    contact: item.contact,
+                    subtitleAttributed: highlightedPhoneNumber(item.matchedNumber, queryDigits: queryDigits),
+                    dialNumber: item.matchedNumber,
+                    showDivider: idx < visible.count - 1
+                )
+            }
+        }
+    }
+
+    private var nameMatchesSection: some View {
+        let visible = showAllNameMatches ? nameMatches : Array(nameMatches.prefix(5))
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("姓名")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if nameMatches.count > 5 {
+                    Button(showAllNameMatches ? "收起" : "查看全部") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAllNameMatches.toggle()
+                        }
+                    }
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(.blue)
+                }
+            }
+            .padding(.bottom, 10)
+
+            ForEach(Array(visible.enumerated()), id: \.element.id) { idx, contact in
+                let subtitleText = (contact.company?.isEmpty == false ? contact.company! : contact.phoneNumber)
+                searchResultRow(
+                    contact: contact,
+                    subtitleAttributed: secondaryAttributed(subtitleText),
+                    dialNumber: contact.phoneNumber,
+                    showDivider: idx < visible.count - 1
+                )
+            }
+        }
+    }
+
+    private func secondaryAttributed(_ text: String) -> AttributedString {
+        var attr = AttributedString(text)
+        attr.foregroundColor = .secondary
+        return attr
+    }
+
+    private var recentQuickDialSection: some View {
+        let recents = Array(store.callRecords.filter { !$0.isSpam }.prefix(8))
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("最近通话")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.primary)
+                .padding(.bottom, 10)
+
+            ForEach(Array(recents.enumerated()), id: \.element.id) { idx, record in
+                let matchedContact = store.contact(matching: record.phoneNumber)
+                Button {
+                    store.startOutgoingCall(
+                        name: record.displayName,
+                        number: record.phoneNumber,
+                        region: record.region
+                    )
+                } label: {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 12) {
+                            if let matchedContact {
+                                ContactAvatarView(contact: matchedContact, size: 42)
+                            } else {
+                                ContactAvatarView(initials: "", size: 42, isUnknownCaller: true)
+                            }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(record.displayName)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(record.direction == .missed ? .red : .primary)
+                                    .lineLimit(1)
+                                Text(record.region.isEmpty ? record.phoneNumber : record.region)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Image(systemName: "phone.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.blue)
+                                .frame(width: 36, height: 36)
+                                .background(Color(uiColor: .secondarySystemFill), in: Circle())
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+
+                        if idx < recents.count - 1 {
+                            Rectangle()
+                                .fill(Color(uiColor: .separator).opacity(0.6))
+                                .frame(height: 0.5)
+                                .padding(.leading, 54)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var noMatchesEmptySection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("无匹配联系人")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.primary)
+
+            Button {
+                onRequestAddContact()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.badge.plus")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(.blue)
+                        .frame(width: 38, height: 38)
+                        .background(Color.blue.opacity(0.14), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("新建联系人")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Text(dialState.dialedNumber)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(14)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                store.openMessageFlow(phoneNumber: dialState.dialedNumber)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "message.fill")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.blue)
+                        .frame(width: 38, height: 38)
+                        .background(Color.blue.opacity(0.14), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("发送短信")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Text("通过家中 U60 Pro 联通卡发送至 \(dialState.dialedNumber)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+                .padding(14)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func searchResultRow(
+        contact: PhoneContact,
+        subtitleAttributed: AttributedString,
+        dialNumber: String,
+        showDivider: Bool
+    ) -> some View {
+        Button {
+            store.startOutgoingCall(
+                name: contact.name,
+                number: dialNumber,
+                region: contact.region
+            )
+        } label: {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    ContactAvatarView(contact: contact, size: 42)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(contact.name)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(subtitleAttributed)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.blue)
+                        .frame(width: 36, height: 36)
+                        .background(Color(uiColor: .secondarySystemFill), in: Circle())
+                }
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+
+                if showDivider {
+                    Rectangle()
+                        .fill(Color(uiColor: .separator).opacity(0.6))
+                        .frame(height: 0.5)
+                        .padding(.leading, 54)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func highlightedPhoneNumber(_ raw: String, queryDigits: String) -> AttributedString {
+        var attr = AttributedString(raw)
+        attr.foregroundColor = .secondary
+        guard !queryDigits.isEmpty else { return attr }
+
+        var digitIndices: [String.Index] = []
+        var stripped = ""
+        var idx = raw.startIndex
+        while idx < raw.endIndex {
+            let ch = raw[idx]
+            if ch.isNumber {
+                stripped.append(ch)
+                digitIndices.append(idx)
+            }
+            idx = raw.index(after: idx)
+        }
+
+        if let matchRange = stripped.range(of: queryDigits) {
+            let startOffset = stripped.distance(from: stripped.startIndex, to: matchRange.lowerBound)
+            let endOffset = stripped.distance(from: stripped.startIndex, to: matchRange.upperBound)
+            if startOffset < endOffset, endOffset <= digitIndices.count {
+                for pos in startOffset..<endOffset {
+                    let sIdx = digitIndices[pos]
+                    let eIdx = raw.index(after: sIdx)
+                    if let aStart = AttributedString.Index(sIdx, within: attr),
+                       let aEnd = AttributedString.Index(eIdx, within: attr) {
+                        attr[aStart..<aEnd].foregroundColor = .primary
+                        attr[aStart..<aEnd].font = .subheadline.weight(.bold)
+                    }
+                }
+            }
+        }
+        return attr
+    }
+}
+
+private struct KeypadAddContactSlot: View {
+    let dialState: KeypadDialState
+    var buttonSize: CGFloat = 78
+    let onAddContact: () -> Void
+
+    var body: some View {
+        Group {
+            if !dialState.dialedNumber.isEmpty {
+                Button(action: onAddContact) {
+                    Image(systemName: "person.crop.circle.badge.plus")
+                        .font(.system(size: buttonSize * (26.0 / 78.0), weight: .regular))
+                        .foregroundStyle(.primary)
+                        .frame(width: buttonSize, height: buttonSize)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("添加到通讯录")
+            } else {
+                Color.clear
+                    .frame(width: buttonSize, height: buttonSize)
+            }
+        }
     }
 }
 

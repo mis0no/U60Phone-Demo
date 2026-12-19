@@ -86,8 +86,13 @@ struct ContactsView: View {
     var body: some View {
         // 单一原生 NavigationSplitView + 原生 List(selection:)：
         // - 折叠态 / 直板机自动收拢为原生单栏推栈（保留完整系统点击高亮与右滑返回）
-        // - iPhone Duo 展开态由系统按折痕自动均分双栏、自动渲染原生蓝色圆角选中胶囊与右侧 A-Z 索引间距，绝不写死栏宽或销毁视图树！
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        // - iPhone Duo 展开态精确按屏幕物理折痕 50% / 50% 均分双栏（对齐 Apple 官方实测 513/1024）并渲染圆角系统蓝选中胶囊！
+        GeometryReader { splitGeo in
+            let fullScreenWidth = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
+            let hingeWidth = max(290, floor(fullScreenWidth * 0.5))
+            let activeDetailContactID = selectedContactID ?? (horizontalSizeClass == .regular ? firstAvailableContactID : nil)
+
+            NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: $selectedContactID) {
                 if cachedGroupedContacts.isEmpty {
                     ContentUnavailableView(
@@ -103,23 +108,38 @@ struct ContactsView: View {
                     Section {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, contact in
                             let isLast = index == items.count - 1
+                            let isSplitSelected = (horizontalSizeClass == .regular && activeDetailContactID == contact.id)
                             NavigationLink(value: contact.id) {
                                 HStack(spacing: 18) {
                                     ContactAvatarView(contact: contact, size: 45)
                                     Text(contact.name)
                                         .font(.body.weight(.medium))
+                                        .foregroundStyle(isSplitSelected ? Color.white : Color.primary)
                                         .lineLimit(1)
                                         .alignmentGuide(.listRowSeparatorLeading) { dimensions in
                                             dimensions[.leading]
                                         }
                                     Spacer()
                                 }
+                                .padding(.leading, 20)
+                                .padding(.trailing, 28)
                                 .padding(.vertical, 10)
+                                .background {
+                                    if isSplitSelected {
+                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            .fill(Color.blue)
+                                            .padding(.leading, 10)
+                                            .padding(.trailing, 24)
+                                            .padding(.vertical, 2)
+                                    }
+                                }
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
                             .tag(contact.id)
-                            .listRowSeparator(index == 0 ? .visible : .hidden, edges: .top)
-                            .listRowSeparator(isLast ? .hidden : .visible, edges: .bottom)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(horizontalSizeClass == .regular ? Color.clear : nil)
+                            .listRowSeparator((index == 0 && !isSplitSelected) ? .visible : .hidden, edges: .top)
+                            .listRowSeparator((isLast || isSplitSelected) ? .hidden : .visible, edges: .bottom)
                             .contextMenu {
                                 Section {
                                     Button {
@@ -198,6 +218,11 @@ struct ContactsView: View {
                 }
             }
             .listStyle(.plain)
+            .navigationSplitViewColumnWidth(
+                min: max(280, hingeWidth - 8),
+                ideal: hingeWidth,
+                max: max(320, hingeWidth + 8)
+            )
             .listSectionIndexVisibility(.visible)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
@@ -287,8 +312,13 @@ struct ContactsView: View {
         }
         .onChange(of: horizontalSizeClass) { _, newClass in
             if newClass == .regular && selectedContactID == nil {
-                selectedContactID = firstAvailableContactID
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    selectedContactID = firstAvailableContactID
+                }
             }
+        }
         }
         .onChange(of: store.contactsRevision) { _, _ in
             if selectedFilterID != Self.allContactsFilterID && activeFilter == nil {
