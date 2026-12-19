@@ -4,6 +4,7 @@ import UIKit
 struct ActiveCallView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let session: CallSession
 
     @State private var showingCallerSheet = false
@@ -32,184 +33,21 @@ struct ActiveCallView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let isCompactH = geo.size.height < 680
-            let tileSize: CGFloat = isCompactH ? 64 : 74
-            let tileColSpacing: CGFloat = isCompactH ? 20 : 26
-            let tileRowSpacing: CGFloat = isCompactH ? 14 : 22
-            let inCallKeySize: CGFloat = isCompactH ? 60 : 72
-            let inCallKeyGap: CGFloat = isCompactH ? 16 : 22
-            let endButtonSize: CGFloat = isCompactH ? 66 : 76
+            let isLandscapeSplit = (horizontalSizeClass == .regular && geo.size.width > geo.size.height)
+            let isPortraitRegular = (horizontalSizeClass == .regular && geo.size.height >= geo.size.width)
 
             ZStack {
-                // 仅保留 2 种原生背景逻辑：有联系人照片 -> 全屏照片实时高斯模糊；其余 -> 日/夜自适应 3×3 MeshGradient 海报
+                // 严格保留 2 种日/夜自适应原生背景逻辑：有联系人照片 -> 全屏照片实时高斯模糊；其余 -> 日/夜自适应 3×3 MeshGradient 海报
                 PosterMeshBackgroundView(
                     imageData: matchedContact?.avatarImageData,
                     blurPhotoForCallScreen: true
                 )
 
-                VStack(spacing: 0) {
-                    // 顶部：遵循方案 A，正常通话完全留白，仅网络异常时才浮现高透光提示胶囊
-                    if let warning = networkWarningText {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(store.gateway.imsRegistered ? Color.yellow : Color.red)
-                                .frame(width: 7, height: 7)
-                            Text(warning)
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .glassEffect(.clear, in: .capsule)
-                        .padding(.top, 12)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-
-                    // 顶部居中通话计时 + 姓名/号码 + 归属地（紧凑屏自动微调上边距）
-                    VStack(spacing: 6) {
-                        if let connectedAt = session.connectedAt {
-                            TimelineView(.periodic(from: connectedAt, by: 1.0)) { context in
-                                let elapsed = max(0, Int(context.date.timeIntervalSince(connectedAt)))
-                                Text(NativeTimeFormatter.timerString(seconds: elapsed))
-                                    .font(.title3.monospacedDigit().weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.80))
-                            }
-                        } else {
-                            Text("正在呼叫…")
-                                .font(.title3.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.76))
-                        }
-
-                        Text(session.showInCallKeypad && !session.dtmfEntered.isEmpty ? session.dtmfEntered : session.displayName)
-                            .font(.system(size: isCompactH ? 30 : 36, weight: .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.55)
-
-                        if !session.showInCallKeypad {
-                            Text(session.region)
-                                .font(.title3.weight(.regular))
-                                .foregroundStyle(.white.opacity(0.76))
-                        }
-                    }
-                    .padding(.top, networkWarningText == nil ? (isCompactH ? 18 : 44) : 14)
-                    .padding(.horizontal, 24)
-
-                    Spacer(minLength: 10)
-
-                    if session.showInCallKeypad {
-                        inCallKeypadGrid(buttonSize: inCallKeySize, spacing: inCallKeyGap)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    } else if session.showLiveCaptions {
-                        liveCaptionsPanel
-                            .frame(maxWidth: 460)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    }
-
-                    Spacer(minLength: 12)
-
-                    // 底部 3×2 原生液态玻璃控制钮（6 颗全部正式版可落地）+ 居中挂断键
-                    VStack(spacing: isCompactH ? 18 : 28) {
-                        if !session.showInCallKeypad {
-                            VStack(spacing: tileRowSpacing) {
-                                HStack(spacing: tileColSpacing) {
-                                    callControlTile(
-                                        title: "扬声器",
-                                        symbol: "speaker.wave.3.fill",
-                                        isSelected: session.isSpeakerOn,
-                                        activeIconColor: .black,
-                                        tileSize: tileSize
-                                    ) {
-                                        store.toggleActiveCallSpeaker()
-                                    }
-
-                                    callControlTile(
-                                        title: "静音",
-                                        symbol: "mic.slash.fill",
-                                        isSelected: session.isMuted,
-                                        activeIconColor: .red,
-                                        tileSize: tileSize
-                                    ) {
-                                        store.toggleActiveCallMute()
-                                    }
-
-                                    callControlTile(
-                                        title: "拨号键盘",
-                                        symbol: "circle.grid.3x3.fill",
-                                        isSelected: session.showInCallKeypad,
-                                        activeIconColor: .black,
-                                        tileSize: tileSize
-                                    ) {
-                                        Haptics.light()
-                                        DTMFTonePlayer.warmUp()
-                                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                            store.activeCall?.showInCallKeypad = true
-                                            store.activeCall?.showLiveCaptions = false
-                                        }
-                                    }
-                                }
-
-                                HStack(spacing: tileColSpacing) {
-                                    recordingControlTile(tileSize: tileSize)
-
-                                    callControlTile(
-                                        title: "实时转写",
-                                        symbol: "captions.bubble.fill",
-                                        isSelected: session.showLiveCaptions,
-                                        activeIconColor: .blue,
-                                        tileSize: tileSize
-                                    ) {
-                                        store.toggleActiveCallLiveCaptions()
-                                    }
-
-                                    callControlTile(
-                                        title: "联系人",
-                                        symbol: "person.crop.circle",
-                                        isSelected: showingCallerSheet,
-                                        activeIconColor: .black,
-                                        tileSize: tileSize
-                                    ) {
-                                        Haptics.light()
-                                        showingCallerSheet = true
-                                    }
-                                }
-                            }
-                        }
-
-                        // 挂断键 & 隐藏拨号盘
-                        HStack(spacing: isCompactH ? 24 : 36) {
-                            if session.showInCallKeypad {
-                                Spacer()
-                                    .frame(width: 64)
-                            }
-
-                            Button {
-                                store.declineOrEndCall()
-                            } label: {
-                                Image(systemName: "phone.down.fill")
-                                    .font(.system(size: isCompactH ? 26 : 30, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: endButtonSize, height: endButtonSize)
-                                    .glassEffect(.regular.tint(.red).interactive(), in: .circle)
-                            }
-                            .buttonStyle(.plain)
-
-                            if session.showInCallKeypad {
-                                Button("隐藏") {
-                                    Haptics.light()
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                        store.activeCall?.showInCallKeypad = false
-                                    }
-                                }
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(.white)
-                                .frame(width: 64)
-                            }
-                        }
-                    }
-                    .padding(.bottom, isCompactH ? 18 : 44)
+                if isLandscapeSplit {
+                    landscapeDuoCallLayout(geo: geo)
+                } else {
+                    verticalCallLayout(geo: geo, showHeroAvatar: isPortraitRegular)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         // 严格使用系统原生底部 .sheet 拉起联系人名片页（支持已知 & 未知联系人双态）
@@ -221,6 +59,418 @@ struct ActiveCallView: View {
                 matchedContact: matchedContact
             )
         }
+    }
+
+    /// iPhone Duo 展开横屏通话布局（严格复刻 Apple 官方参考图：左 50% 超大居中头像 + 右 50% 状态/姓名/归属地与 2×3 液态玻璃控制钮，严格跟随日夜切换）
+    private func landscapeDuoCallLayout(geo: GeometryProxy) -> some View {
+        let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+        let leftHalfW = max(260, floor(fullW * 0.5) - geo.safeAreaInsets.leading)
+        let rightUsableW = max(250, geo.size.width - leftHalfW)
+        let heroDiameter = session.showLiveCaptions
+            ? min(200, max(140, geo.size.height * 0.30))
+            : min(365, max(210, min(leftHalfW * 0.74, geo.size.height * 0.54)))
+        let tileSize = min(78, max(60, floor((rightUsableW - 84) / 3)))
+        let colGap = min(30, max(16, (rightUsableW - tileSize * 3) / 4))
+        let inCallKeySize = min(62, max(48, floor((geo.size.height - 220) / 5.4)))
+        let inCallKeyGap = min(20, max(12, inCallKeySize * 0.28))
+
+        return HStack(spacing: 0) {
+            // 左 50%：严格沿用已确认的统一联系人头像显示规则（照片圆角方图 / 已知无图零雾度液态玻璃首字 / 陌生来电零雾度液态玻璃白色剪影）
+            VStack(spacing: 18) {
+                Spacer(minLength: 16)
+                callHeroAvatar(size: heroDiameter)
+                    .animation(.spring(response: 0.35, dampingFraction: 0.84), value: session.showLiveCaptions)
+
+                if session.showLiveCaptions {
+                    liveCaptionsPanel
+                        .frame(maxWidth: max(220, leftHalfW - 36))
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+                Spacer(minLength: 16)
+            }
+            .frame(width: leftHalfW)
+            .frame(maxHeight: .infinity)
+
+            // 右 50%：垂直居中信息头 + 原生 2×3 液态玻璃控制钮（或通话中拨号键盘）
+            VStack(spacing: 0) {
+                if let warning = networkWarningText {
+                    networkWarningPill(warning: warning)
+                        .padding(.top, 12)
+                }
+
+                Spacer(minLength: 16)
+
+                callerHeaderBlock(titleFontSize: 34)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, session.showInCallKeypad ? 16 : 28)
+
+                if session.showInCallKeypad {
+                    VStack(spacing: 16) {
+                        inCallKeypadGrid(buttonSize: inCallKeySize, spacing: inCallKeyGap)
+
+                        HStack(spacing: 24) {
+                            Spacer().frame(width: 56)
+
+                            Button {
+                                store.declineOrEndCall()
+                            } label: {
+                                Image(systemName: "phone.down.fill")
+                                    .font(.system(size: inCallKeySize * 0.42, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: inCallKeySize + 4, height: inCallKeySize + 4)
+                                    .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button("隐藏") {
+                                Haptics.light()
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                    store.activeCall?.showInCallKeypad = false
+                                }
+                            }
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 56)
+                        }
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else {
+                    // 严格对齐 Apple iPhone Duo 官方通话 2×3 网格：[扬声器 / 录音 / 静音] + [更多 / 结束(红) / 拨号键盘]
+                    VStack(spacing: 20) {
+                        HStack(spacing: colGap) {
+                            callControlTile(
+                                title: "扬声器",
+                                symbol: "speaker.wave.3.fill",
+                                isSelected: session.isSpeakerOn,
+                                activeIconColor: .black,
+                                tileSize: tileSize
+                            ) {
+                                store.toggleActiveCallSpeaker()
+                            }
+
+                            recordingControlTile(tileSize: tileSize)
+
+                            callControlTile(
+                                title: "静音",
+                                symbol: "mic.slash.fill",
+                                isSelected: session.isMuted,
+                                activeIconColor: .red,
+                                tileSize: tileSize
+                            ) {
+                                store.toggleActiveCallMute()
+                            }
+                        }
+
+                        HStack(spacing: colGap) {
+                            moreControlMenuTile(tileSize: tileSize)
+
+                            endCallTile(tileSize: tileSize)
+
+                            callControlTile(
+                                title: "拨号键盘",
+                                symbol: "circle.grid.3x3.fill",
+                                isSelected: session.showInCallKeypad,
+                                activeIconColor: .black,
+                                tileSize: tileSize
+                            ) {
+                                Haptics.light()
+                                DTMFTonePlayer.warmUp()
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                    store.activeCall?.showInCallKeypad = true
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(minLength: 16)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func verticalCallLayout(geo: GeometryProxy, showHeroAvatar: Bool) -> some View {
+        let isCompactH = geo.size.height < 680
+        let tileSize: CGFloat = isCompactH ? 64 : 74
+        let tileColSpacing: CGFloat = isCompactH ? 20 : 26
+        let tileRowSpacing: CGFloat = isCompactH ? 14 : 22
+        let inCallKeySize: CGFloat = isCompactH ? 60 : 72
+        let inCallKeyGap: CGFloat = isCompactH ? 16 : 22
+        let endButtonSize: CGFloat = isCompactH ? 66 : 76
+
+        return VStack(spacing: 0) {
+            // 顶部：遵循方案 A，正常通话完全留白，仅网络异常时才浮现高透光提示胶囊
+            if let warning = networkWarningText {
+                networkWarningPill(warning: warning)
+                    .padding(.top, 12)
+            }
+
+            if showHeroAvatar && !session.showInCallKeypad && !session.showLiveCaptions {
+                callHeroAvatar(size: min(210, geo.size.width * 0.36))
+                    .padding(.top, 26)
+            }
+
+            // 顶部居中通话计时 + 姓名/号码 + 归属地（紧凑屏自动微调上边距）
+            callerHeaderBlock(titleFontSize: isCompactH ? 30 : 36)
+                .padding(.top, showHeroAvatar ? 16 : (networkWarningText == nil ? (isCompactH ? 18 : 44) : 14))
+                .padding(.horizontal, 24)
+
+            Spacer(minLength: 10)
+
+            if session.showInCallKeypad {
+                inCallKeypadGrid(buttonSize: inCallKeySize, spacing: inCallKeyGap)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else if session.showLiveCaptions {
+                liveCaptionsPanel
+                    .frame(maxWidth: 460)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            Spacer(minLength: 12)
+
+            // 底部 3×2 原生液态玻璃控制钮（6 颗全部正式版可落地）+ 居中挂断键
+            VStack(spacing: isCompactH ? 18 : 28) {
+                if !session.showInCallKeypad {
+                    VStack(spacing: tileRowSpacing) {
+                        HStack(spacing: tileColSpacing) {
+                            callControlTile(
+                                title: "扬声器",
+                                symbol: "speaker.wave.3.fill",
+                                isSelected: session.isSpeakerOn,
+                                activeIconColor: .black,
+                                tileSize: tileSize
+                            ) {
+                                store.toggleActiveCallSpeaker()
+                            }
+
+                            callControlTile(
+                                title: "静音",
+                                symbol: "mic.slash.fill",
+                                isSelected: session.isMuted,
+                                activeIconColor: .red,
+                                tileSize: tileSize
+                            ) {
+                                store.toggleActiveCallMute()
+                            }
+
+                            callControlTile(
+                                title: "拨号键盘",
+                                symbol: "circle.grid.3x3.fill",
+                                isSelected: session.showInCallKeypad,
+                                activeIconColor: .black,
+                                tileSize: tileSize
+                            ) {
+                                Haptics.light()
+                                DTMFTonePlayer.warmUp()
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                    store.activeCall?.showInCallKeypad = true
+                                    store.activeCall?.showLiveCaptions = false
+                                }
+                            }
+                        }
+
+                        HStack(spacing: tileColSpacing) {
+                            recordingControlTile(tileSize: tileSize)
+
+                            callControlTile(
+                                title: "实时转写",
+                                symbol: "captions.bubble.fill",
+                                isSelected: session.showLiveCaptions,
+                                activeIconColor: .blue,
+                                tileSize: tileSize
+                            ) {
+                                store.toggleActiveCallLiveCaptions()
+                            }
+
+                            callControlTile(
+                                title: "联系人",
+                                symbol: "person.crop.circle",
+                                isSelected: showingCallerSheet,
+                                activeIconColor: .black,
+                                tileSize: tileSize
+                            ) {
+                                Haptics.light()
+                                showingCallerSheet = true
+                            }
+                        }
+                    }
+                }
+
+                // 挂断键 & 隐藏拨号盘
+                HStack(spacing: isCompactH ? 24 : 36) {
+                    if session.showInCallKeypad {
+                        Spacer()
+                            .frame(width: 64)
+                    }
+
+                    Button {
+                        store.declineOrEndCall()
+                    } label: {
+                        Image(systemName: "phone.down.fill")
+                            .font(.system(size: isCompactH ? 26 : 30, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: endButtonSize, height: endButtonSize)
+                            .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+
+                    if session.showInCallKeypad {
+                        Button("隐藏") {
+                            Haptics.light()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                store.activeCall?.showInCallKeypad = false
+                            }
+                        }
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 64)
+                    }
+                }
+            }
+            .padding(.bottom, isCompactH ? 18 : 44)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 严格沿用已确认的联系人头像显示规则（照片圆角方图 / 已知无图零雾度晶莹液态玻璃+姓氏或首字母 / 陌生号码零雾度晶莹液态玻璃+白色人物剪影）
+    @ViewBuilder
+    private func callHeroAvatar(size: CGFloat) -> some View {
+        if let matchedContact, let data = matchedContact.avatarImageData, let uiImage = PosterPaletteExtractor.cachedImage(for: data) {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * (50.0 / 225.0), style: .continuous))
+        } else if let matchedContact {
+            CrystalLensAvatarCircle(size: size) {
+                Text(matchedContact.resolvedMonogram)
+                    .font(.system(size: size * (92.0 / 225.0), weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .padding(.horizontal, size * 0.08)
+            }
+        } else {
+            CrystalLensAvatarCircle(size: size) {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .clear)
+                    .frame(width: size * (214.0 / 225.0), height: size * (214.0 / 225.0))
+            }
+        }
+    }
+
+    private func networkWarningPill(warning: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(store.gateway.imsRegistered ? Color.yellow : Color.red)
+                .frame(width: 7, height: 7)
+            Text(warning)
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassEffect(.clear, in: .capsule)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    private func callerHeaderBlock(titleFontSize: CGFloat) -> some View {
+        VStack(spacing: 6) {
+            if let connectedAt = session.connectedAt {
+                TimelineView(.periodic(from: connectedAt, by: 1.0)) { context in
+                    let elapsed = max(0, Int(context.date.timeIntervalSince(connectedAt)))
+                    Text(NativeTimeFormatter.timerString(seconds: elapsed))
+                        .font(.title3.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.white.opacity(0.80))
+                }
+            } else {
+                Text("正在呼叫…")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.76))
+            }
+
+            Text(session.showInCallKeypad && !session.dtmfEntered.isEmpty ? session.dtmfEntered : session.displayName)
+                .font(.system(size: titleFontSize, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+
+            if !session.showInCallKeypad {
+                Text(session.region)
+                    .font(.title3.weight(.regular))
+                    .foregroundStyle(.white.opacity(0.76))
+            }
+        }
+    }
+
+    private func moreControlMenuTile(tileSize: CGFloat) -> some View {
+        let isActive = session.showLiveCaptions || showingCallerSheet
+        return Menu {
+            Button {
+                store.toggleActiveCallLiveCaptions()
+            } label: {
+                Label(
+                    session.showLiveCaptions ? "关闭实时转写" : "实时转写",
+                    systemImage: "captions.bubble.fill"
+                )
+            }
+
+            Button {
+                Haptics.light()
+                showingCallerSheet = true
+            } label: {
+                Label("联系人名片", systemImage: "person.crop.circle")
+            }
+        } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    if isActive {
+                        Circle()
+                            .fill(Color.white)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .environment(\.colorScheme, .light)
+                    } else {
+                        Circle()
+                            .fill(.clear)
+                            .glassEffect(.clear.interactive(), in: .circle)
+                    }
+
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: tileSize * (27.0 / 74.0), weight: .semibold))
+                        .foregroundStyle(isActive ? Color.blue : Color.white)
+                        .environment(\.colorScheme, .light)
+                        .allowsHitTesting(false)
+                }
+                .frame(width: tileSize, height: tileSize)
+
+                Text("更多")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.92))
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func endCallTile(tileSize: CGFloat) -> some View {
+        Button {
+            store.declineOrEndCall()
+        } label: {
+            VStack(spacing: 8) {
+                Image(systemName: "phone.down.fill")
+                    .font(.system(size: tileSize * (28.0 / 74.0), weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: tileSize, height: tileSize)
+                    .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+
+                Text("结束")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.92))
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
