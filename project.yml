@@ -14,7 +14,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.5.0"
-    CURRENT_PROJECT_VERSION: "26"
+    CURRENT_PROJECT_VERSION: "27"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -43,6 +43,8 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSContactsUsageDescription: 用于读取系统通讯录联系人与头像，并将新建联系人写入系统通讯录。
         NSMicrophoneUsageDescription: 用于通过家中 U60 Pro 进行语音通话与本地录音。
         NSSpeechRecognitionUsageDescription: 用于端侧实时通话字幕与录音转文字。
