@@ -104,6 +104,9 @@ struct ContactsView: View {
             // 仅在 iPhone Duo 展开横屏（宽 > 高）启用 50/50 平行双栏；
             // 展开竖屏（沿长边拿起）与折叠态/直板机一致，单栏全屏展示一级通讯录列表
             let isSplitMode = (horizontalSizeClass == .regular && isLandscapeOrientation)
+            let isFoldedDuo = (!isSplitMode && rootGeo.safeAreaInsets.trailing >= 44)
+            let isUnfoldedPortrait = (horizontalSizeClass == .regular && !isSplitMode)
+            let useLargeTitle = (isFoldedDuo || isUnfoldedPortrait)
 
             Group {
                 if isSplitMode {
@@ -111,7 +114,7 @@ struct ContactsView: View {
 
                     HStack(spacing: 0) {
                         NavigationStack {
-                            contactsListContent(isSplitMode: true)
+                            contactsListContent(isSplitMode: true, useLargeTitle: false)
                                 .background(ClearSplitLeftTrailingSafeArea())
                         }
                         .frame(width: leftPaneW)
@@ -139,7 +142,7 @@ struct ContactsView: View {
                     }
                 } else {
                     NavigationStack(path: $navPath) {
-                        contactsListContent(isSplitMode: false)
+                        contactsListContent(isSplitMode: false, useLargeTitle: useLargeTitle)
                             .navigationDestination(for: UUID.self) { contactID in
                                 ContactDetailView(contactID: contactID)
                             }
@@ -217,7 +220,7 @@ struct ContactsView: View {
     }
 
     @ViewBuilder
-    private func contactsListContent(isSplitMode: Bool) -> some View {
+    private func contactsListContent(isSplitMode: Bool, useLargeTitle: Bool) -> some View {
         List {
             if cachedGroupedContacts.isEmpty {
                 ContentUnavailableView(
@@ -347,7 +350,7 @@ struct ContactsView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationTitle(navigationTitleText)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(useLargeTitle ? .large : .inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {

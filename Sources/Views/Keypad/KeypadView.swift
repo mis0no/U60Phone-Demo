@@ -56,10 +56,10 @@ struct KeypadView: View {
                         regularRightKeypadPane(
                             usableW: rightUsableW,
                             fullH: fullH,
-                            topSafeInset: geo.safeAreaInsets.top
+                            topSafeInset: geo.safeAreaInsets.top,
+                            bottomSafeInset: geo.safeAreaInsets.bottom
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea(.container, edges: .vertical)
                     }
                 }
             } else {
@@ -85,20 +85,26 @@ struct KeypadView: View {
 
     /// iPhone Duo 展开横屏右 50% 拨号盘面板（点对点复刻 Apple 1024×720 实测锚点：
     /// 按键直径 10.0%H、列距 43.1%keySize、行距 23.6%keySize、号码中心 20.0%H、Row 1 顶 29.0%H、Row 5 底 88.7%H / 底边距 11.3%H）
-    private func regularRightKeypadPane(usableW: CGFloat, fullH: CGFloat, topSafeInset: CGFloat) -> some View {
+    private func regularRightKeypadPane(
+        usableW: CGFloat,
+        fullH: CGFloat,
+        topSafeInset: CGFloat,
+        bottomSafeInset: CGFloat
+    ) -> some View {
         let maxKeyByWidth = floor((usableW - 40) / 3.86)
         let targetKeyByHeight = floor(fullH * 0.100)
         let keySize = min(74, max(54, min(maxKeyByWidth, targetKeyByHeight)))
         let colSpacing = (keySize * 0.431).rounded()
         let rowSpacing = (keySize * 0.236).rounded()
         let numberDisplayHeight: CGFloat = 54
-        let numberTopAnchor = max(54, floor(fullH * 0.200) - numberDisplayHeight * 0.5)
-        let bottomMargin = max(32, floor(fullH * 0.113))
+        let numberTopInGeo = max(48, floor(fullH * 0.200) - numberDisplayHeight * 0.5 - topSafeInset)
+        let bottomMarginInGeo = max(16, floor(fullH * 0.113) - bottomSafeInset)
+        let gatewayTopInGeo = max(16, 36 - topSafeInset)
 
         return VStack(spacing: 0) {
             KeypadSplitNumberDisplay(dialState: dialState)
                 .frame(height: numberDisplayHeight)
-                .padding(.top, numberTopAnchor)
+                .padding(.top, numberTopInGeo)
 
             Spacer(minLength: 10)
 
@@ -135,7 +141,7 @@ struct KeypadView: View {
                     KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
                 }
             }
-            .padding(.bottom, bottomMargin)
+            .padding(.bottom, bottomMarginInGeo)
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -147,7 +153,7 @@ struct KeypadView: View {
             ) {
                 store.showingDeviceSheet = true
             }
-            .padding(.top, max(topSafeInset + 8, 16))
+            .padding(.top, gatewayTopInGeo)
         }
     }
 
@@ -160,21 +166,27 @@ struct KeypadView: View {
         let isCompactHeight = usableH < 680
 
         if isFoldedDuo {
-            // iPhone Duo 折叠态外屏（466×678，右侧竖直 Tab Bar，无底栏）：
-            // 网关胶囊置顶悬浮不占位，拨号盘贴合原生重心靠下稳固锚定
-            let maxKeyByWidth = floor((usableW - 44) / 3.72)
-            let keySize = min(72, max(56, min(maxKeyByWidth, floor(fullH * 0.102))))
-            let colSpacing = (keySize * 0.36).rounded()
-            let rowSpacing = (keySize * 0.24).rounded()
-            let bottomMargin = max(20, floor(fullH * 0.056) - geo.safeAreaInsets.bottom)
+            // iPhone Duo 折叠态外屏（703×1024px / 466×678pt，严格点对点复刻 Apple 官方折叠态拨号盘截图）：
+            // - 键径 9.90%H (67pt)，列距 41.4% (28pt)，行距 23.5% (16pt)
+            // - 水平中心精确落于物理屏 45.5%W（避开右侧竖直 Tab Bar），左列起点 17.9%W、右列终点 73.0%W
+            // - Row 1 顶 29.8%H，Row 5 绿键底 88.8%H（物理底边距 11.23%H = 76pt）
+            // - 延迟胶囊物理顶距 42pt，下缘 74pt，距号码区 (131pt) 留足 57pt 呼吸空间
+            let opticalColumnW = floor(fullW * 0.91)
+            let maxKeyByWidth = floor((opticalColumnW - 36) / 3.828)
+            let keySize = min(72, max(54, min(maxKeyByWidth, floor(fullH * 0.099))))
+            let colSpacing = (keySize * 0.414).rounded()
+            let rowSpacing = (keySize * 0.235).rounded()
+            let horizontalShiftX = (fullW * 0.455 - geo.safeAreaInsets.leading) - (usableW * 0.5)
+            let bottomMarginInGeo = max(16, floor(fullH * 0.1123) - geo.safeAreaInsets.bottom)
+            let gatewayTopInGeo = max(16, 42 - geo.safeAreaInsets.top)
 
             return AnyView(
                 VStack(spacing: 0) {
-                    Spacer(minLength: 48)
+                    Spacer(minLength: 72)
 
                     KeypadNumberHeader(dialState: dialState, isCompact: true)
                         .frame(height: 58)
-                        .padding(.bottom, 12)
+                        .padding(.bottom, 14)
 
                     VStack(spacing: rowSpacing) {
                         KeypadDigitGrid(
@@ -209,8 +221,9 @@ struct KeypadView: View {
                             KeypadBackspaceSlot(dialState: dialState, buttonSize: keySize)
                         }
                     }
-                    .padding(.bottom, bottomMargin)
+                    .padding(.bottom, bottomMarginInGeo)
                 }
+                .offset(x: horizontalShiftX)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .top) {
                     GatewayStatusPillButton(
@@ -220,13 +233,14 @@ struct KeypadView: View {
                     ) {
                         store.showingDeviceSheet = true
                     }
-                    .padding(.top, 12)
+                    .offset(x: horizontalShiftX)
+                    .padding(.top, gatewayTopInGeo)
                 }
-                .background(Color(uiColor: .systemBackground))
+                .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             )
         } else if isUnfoldedPortrait {
             // iPhone Duo 展开竖屏（669×951，沿长边拿起，底部悬浮 Tab Bar）：
-            // 按 951pt 屏高比例放大键径并将整盘重心下沉至底栏上方自然落点
+            // 按 951pt 屏高比例放大键径并将整盘重心下沉至底栏上方自然落点，延迟胶囊适度下移远离顶边
             let maxKeyByWidth = floor((usableW - 88) / 3.76)
             let keySize = min(86, max(72, min(maxKeyByWidth, floor(fullH * 0.088))))
             let colSpacing = (keySize * 0.38).rounded()
@@ -235,7 +249,7 @@ struct KeypadView: View {
 
             return AnyView(
                 VStack(spacing: 0) {
-                    Spacer(minLength: 56)
+                    Spacer(minLength: 74)
 
                     KeypadNumberHeader(dialState: dialState, isCompact: false)
                         .frame(height: 74)
@@ -285,13 +299,13 @@ struct KeypadView: View {
                     ) {
                         store.showingDeviceSheet = true
                     }
-                    .padding(.top, 10)
+                    .padding(.top, 26)
                 }
                 .background(Color(uiColor: .systemBackground))
             )
         }
 
-        // 直板机 iPhone（如 iPhone 18 Pro 402×874）：100% 保留已精确校准的原布局参数，零改动
+        // 直板机 iPhone（如 iPhone 18 Pro 402×874）：保留已精确校准的原拨号盘位置，仅微调顶部延迟胶囊远离灵动岛边缘
         let maxKeyByWidth = floor((usableW - 56) / 3.64)
         let maxKeyByHeight = floor((usableH - 220) / 5.75)
         let keySize = min(78, max(56, min(maxKeyByWidth, maxKeyByHeight)))
@@ -309,7 +323,7 @@ struct KeypadView: View {
                 ) {
                     store.showingDeviceSheet = true
                 }
-                .padding(.top, 8)
+                .padding(.top, 16)
 
                 Spacer(minLength: isCompactHeight ? 6 : 8)
 

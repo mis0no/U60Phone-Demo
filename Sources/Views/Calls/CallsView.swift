@@ -77,6 +77,7 @@ struct CallsView: View {
             // 展开竖屏（沿长边拿起，高 >= 宽）与直板机/折叠态一致，每屏仅显示一级菜单，点击推入二级详情！
             let isSplitMode = (horizontalSizeClass == .regular && isLandscapeOrientation)
             let isFoldedDuo = (!isSplitMode && rootGeo.safeAreaInsets.trailing >= 44)
+            let isUnfoldedPortrait = (horizontalSizeClass == .regular && !isSplitMode)
 
             Group {
                 if isSplitMode {
@@ -84,7 +85,7 @@ struct CallsView: View {
 
                     HStack(spacing: 0) {
                         NavigationStack {
-                            callsListContent(isSplitMode: true, isFoldedDuo: false)
+                            callsListContent(isSplitMode: true, isFoldedDuo: false, isUnfoldedPortrait: false)
                                 .background(ClearSplitLeftTrailingSafeArea())
                         }
                         .frame(width: leftPaneW)
@@ -112,7 +113,7 @@ struct CallsView: View {
                     }
                 } else {
                     NavigationStack(path: $navPath) {
-                        callsListContent(isSplitMode: false, isFoldedDuo: isFoldedDuo)
+                        callsListContent(isSplitMode: false, isFoldedDuo: isFoldedDuo, isUnfoldedPortrait: isUnfoldedPortrait)
                             .navigationDestination(for: UUID.self) { recordID in
                                 if let record = store.callRecords.first(where: { $0.id == recordID }) {
                                     CallDetailView(record: record)
@@ -165,7 +166,8 @@ struct CallsView: View {
     }
 
     @ViewBuilder
-    private func callsListContent(isSplitMode: Bool, isFoldedDuo: Bool) -> some View {
+    private func callsListContent(isSplitMode: Bool, isFoldedDuo: Bool, isUnfoldedPortrait: Bool) -> some View {
+        let useLargeTitle = (isFoldedDuo || isUnfoldedPortrait)
         List {
             Section {
                 if filteredRecords.isEmpty {
@@ -269,15 +271,21 @@ struct CallsView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationTitle(filterMode.navigationTitleText)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(useLargeTitle ? .large : .inline)
             .safeAreaInset(edge: .bottom) {
                 if isSelecting {
                     selectionActionBar
                 }
             }
             .toolbar {
-                if !isFoldedDuo {
+                if !isFoldedDuo && !isUnfoldedPortrait {
                     ToolbarItem(placement: .topBarLeading) {
+                        editOrDoneControl(asFloatingGlassPill: false)
+                    }
+                }
+
+                if isUnfoldedPortrait {
+                    ToolbarItem(placement: .topBarTrailing) {
                         editOrDoneControl(asFloatingGlassPill: false)
                     }
                 }
