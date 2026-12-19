@@ -17,15 +17,10 @@ struct MessagesView: View {
     @State private var isSelecting = false
     @State private var selectedIDs: Set<UUID> = []
     @State private var showingBatchDeleteConfirm = false
+    @State private var isCurrentlyLandscapeSplit = false
 
-    private var isSplitMode: Bool {
-        horizontalSizeClass == .regular
-    }
-
-    /// 兼顾直板机与折叠屏双端：
-    /// - 紧凑态（iPhone 18 Pro / Duo 折叠态）：由根列表随 navPath / isSelecting 同步切换 .visible/.hidden，聊天页返回上一级 0ms 瞬现底栏（与 v1.4.9 完全一致），多选模式也不遮挡底栏；
-    /// - 展开态（iPhone Duo 双栏）：恒定交由系统 .automatic 托管，配合 MainTabView.id(horizontalSizeClass) 杜绝角标红点乱飞。
-    private var resolvedTabBarVisibility: Visibility {
+    /// 兼顾直板机、折叠态、展开竖屏（沿着长边拿起，单栏一屏一级）与展开横屏（双栏）四态：
+    private func resolvedTabBarVisibility(isSplitMode: Bool) -> Visibility {
         if isSplitMode {
             return .automatic
         }
@@ -63,16 +58,18 @@ struct MessagesView: View {
     }
 
     var body: some View {
-        Group {
-            if isSplitMode {
-                // iPhone Duo 展开态：严格平行双栏（左 36.5% 会话列表 + 右 63.5% 实时对话窗，永不塌缩为子页面）
-                GeometryReader { splitGeo in
-                    let fullW = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
-                    let leftPaneW = max(290, min(370, floor(fullW * 0.37))) - splitGeo.safeAreaInsets.leading
+        GeometryReader { rootGeo in
+            // 仅在 iPhone Duo 展开横屏（宽 > 高）启用双栏分屏；展开竖屏（沿长边拿起）与折叠态/直板机均为单栏一屏一级菜单
+            let isSplitMode = (horizontalSizeClass == .regular && rootGeo.size.width > rootGeo.size.height)
+
+            Group {
+                if isSplitMode {
+                    let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
+                    let leftPaneW = max(290, min(370, floor(fullW * 0.37))) - rootGeo.safeAreaInsets.leading
 
                     HStack(spacing: 0) {
                         NavigationStack {
-                            messagesListContent
+                            messagesListContent(isSplitMode: true)
                                 .background(ClearSplitLeftTrailingSafeArea())
                         }
                         .frame(width: max(280, leftPaneW))
@@ -86,7 +83,7 @@ struct MessagesView: View {
 
                         NavigationStack {
                             if let activeID = activeSplitConversationID {
-                                ConversationDetailView(conversationID: activeID)
+                                ConversationDetailView(conversationID: activeID, isSplitDetailPane: true)
                                     .id(activeID)
                             } else {
                                 ContentUnavailableView(
@@ -98,26 +95,32 @@ struct MessagesView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                }
-            } else {
-                // 直板机 iPhone 18 Pro 与 iPhone Duo 折叠态：完整保留 v1.4.9 成熟单栏 NavigationStack（置顶头像点击/长按、点按高亮、侧滑、多选零回退）
-                NavigationStack(path: $navPath) {
-                    messagesListContent
-                        .navigationDestination(for: UUID.self) { conversationID in
-                            ConversationDetailView(conversationID: conversationID)
-                        }
+                } else {
+                    NavigationStack(path: $navPath) {
+                        messagesListContent(isSplitMode: false)
+                            .navigationDestination(for: UUID.self) { conversationID in
+                                ConversationDetailView(conversationID: conversationID, isSplitDetailPane: false)
+                            }
+                    }
                 }
             }
-        }
-        .onAppear {
-            if isSplitMode && store.selectedConversationID == nil {
-                store.selectedConversationID = store.conversations.first?.id
+            .onAppear {
+                isCurrentlyLandscapeSplit = isSplitMode
+                if isSplitMode && store.selectedConversationID == nil {
+                    store.selectedConversationID = store.conversations.first?.id
+                }
+                if let pendingID = store.pendingConversationIDToOpen {
+                    store.pendingConversationIDToOpen = nil
+                    if isSelecting { exitSelectionMode() }
+                    filterMode = .all
+                    openConversation(pendingID, inSplitMode: isSplitMode)
+                }
             }
-            if let pendingID = store.pendingConversationIDToOpen {
-                store.pendingConversationIDToOpen = nil
-                if isSelecting { exitSelectionMode() }
-                filterMode = .all
-                openConversation(pendingID)
+            .onChange(of: isSplitMode) { _, nowSplit in
+                isCurrentlyLandscapeSplit = nowSplit
+                if nowSplit && store.selectedConversationID == nil {
+                    store.selectedConversationID = store.conversations.first?.id
+                }
             }
         }
         .onChange(of: store.pendingConversationIDToOpen) { _, pendingID in
@@ -125,7 +128,7 @@ struct MessagesView: View {
             store.pendingConversationIDToOpen = nil
             if isSelecting { exitSelectionMode() }
             filterMode = .all
-            openConversation(pendingID)
+            openConversation(pendingID, inSplitMode: isCurrentlyLandscapeSplit)
         }
         .onChange(of: navPath) { _, newPath in
             if let lastID = newPath.last {
@@ -134,17 +137,18 @@ struct MessagesView: View {
         }
         .sheet(isPresented: $showingNewMessageSheet) {
             NewMessageSheet { openedID in
-                openConversation(openedID)
+                openConversation(openedID, inSplitMode: isCurrentlyLandscapeSplit)
             }
         }
     }
 
-    private var messagesListContent: some View {
+    @ViewBuilder
+    private func messagesListContent(isSplitMode: Bool) -> some View {
         List {
             // 最新验证码极速识别卡片（多选模式下隐藏保持列表整洁）
             if !isSelecting, let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
                 Section {
-                    otpBannerCard(sender: otp.sender, code: otp.code, date: otp.date, conversationID: otp.conversationID)
+                    otpBannerCard(sender: otp.sender, code: otp.code, date: otp.date, conversationID: otp.conversationID, isSplitMode: isSplitMode)
                         .listRowInsets(EdgeInsets(top: 6, leading: isSplitMode ? 12 : 16, bottom: 8, trailing: isSplitMode ? 12 : 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -154,7 +158,7 @@ struct MessagesView: View {
             // iOS 信息原生 3 列置顶对话网格（无 List(selection:) 干扰，点击直接进入对话、长按弹出纯净预览窗）
             if !pinnedConversations.isEmpty {
                 Section {
-                    pinnedGrid
+                    pinnedGrid(isSplitMode: isSplitMode)
                         .listRowInsets(EdgeInsets(top: 6, leading: isSplitMode ? 12 : 16, bottom: 12, trailing: isSplitMode ? 12 : 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -193,7 +197,7 @@ struct MessagesView: View {
                                 .buttonStyle(.plain)
                             } else if isSplitMode {
                                 Button {
-                                    openConversation(conv.id)
+                                    openConversation(conv.id, inSplitMode: true)
                                 } label: {
                                     ConversationRow(
                                         conversation: conv,
@@ -275,12 +279,20 @@ struct MessagesView: View {
             }
         }
         .listStyle(.plain)
+        // 横屏分栏左侧采用系统原生动态语义色 secondarySystemBackground（深色为柔和炭灰而非纯黑、浅色为柔和浅灰），与右侧纯黑/纯白对话窗自然区分
+        .scrollContentBackground(isSplitMode ? .hidden : .automatic)
+        .background {
+            if isSplitMode {
+                Color(uiColor: .secondarySystemBackground)
+                    .ignoresSafeArea()
+            }
+        }
         .navigationLinkIndicatorVisibility(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
         .navigationBarTitleDisplayMode(.large)
-        .toolbar(resolvedTabBarVisibility, for: .tabBar)
+        .toolbar(resolvedTabBarVisibility(isSplitMode: isSplitMode), for: .tabBar)
         .safeAreaInset(edge: .bottom) {
             if isSelecting {
                 selectionBottomBar
@@ -483,17 +495,17 @@ struct MessagesView: View {
         }
     }
 
-    private func openConversation(_ id: UUID) {
+    private func openConversation(_ id: UUID, inSplitMode: Bool) {
         store.markConversationRead(id)
         store.selectedConversationID = id
-        if !isSplitMode {
+        if !inSplitMode {
             if navPath.last != id {
                 navPath = [id]
             }
         }
     }
 
-    private func otpBannerCard(sender: String, code: String, date: Date, conversationID: UUID) -> some View {
+    private func otpBannerCard(sender: String, code: String, date: Date, conversationID: UUID, isSplitMode: Bool) -> some View {
         HStack(spacing: isSplitMode ? 10 : 12) {
             Image(systemName: "key.radiowaves.forward.fill")
                 .font(.system(size: isSplitMode ? 16 : 18, weight: .semibold))
@@ -523,7 +535,7 @@ struct MessagesView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture {
-                openConversation(conversationID)
+                openConversation(conversationID, inSplitMode: isSplitMode)
             }
 
             Button {
@@ -550,7 +562,7 @@ struct MessagesView: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private var pinnedGrid: some View {
+    private func pinnedGrid(isSplitMode: Bool) -> some View {
         let avatarSize: CGFloat = isSplitMode ? 64 : 76
         let gridSpacing: CGFloat = isSplitMode ? 10 : 14
         let cellPadH: CGFloat = isSplitMode ? 4 : 8
@@ -603,8 +615,8 @@ struct MessagesView: View {
                         conversation: conv,
                         isSelected: isSplitMode ? (activeSplitConversationID == conv.id) : (navPath.last == conv.id),
                         highlightCornerRadius: 18,
-                        onTap: { openConversation(conv.id) },
-                        onCommitPreview: { openConversation(conv.id) },
+                        onTap: { openConversation(conv.id, inSplitMode: isSplitMode) },
+                        onCommitPreview: { openConversation(conv.id, inSplitMode: isSplitMode) },
                         onTogglePin: { store.togglePinConversation(conv.id) },
                         onToggleUnread: { store.toggleUnreadConversation(conv.id) },
                         onToggleMute: { store.toggleMuteConversation(conv.id) },

@@ -408,24 +408,25 @@ struct ActiveCallView: View {
 
     private func moreControlMenuTile(tileSize: CGFloat) -> some View {
         let isActive = session.showLiveCaptions || showingCallerSheet
-        return Menu {
-            Button {
-                store.toggleActiveCallLiveCaptions()
-            } label: {
-                Label(
-                    session.showLiveCaptions ? "关闭实时转写" : "实时转写",
-                    systemImage: "captions.bubble.fill"
-                )
-            }
+        return VStack(spacing: 8) {
+            // 将 VStack 放在 Menu 外层，仅让 Menu 包裹正圆图标本身，彻底杜绝系统把「更多」标签挤上圆边导致图标偏移！
+            Menu {
+                Button {
+                    store.toggleActiveCallLiveCaptions()
+                } label: {
+                    Label(
+                        session.showLiveCaptions ? "关闭实时转写" : "实时转写",
+                        systemImage: "captions.bubble.fill"
+                    )
+                }
 
-            Button {
-                Haptics.light()
-                showingCallerSheet = true
+                Button {
+                    Haptics.light()
+                    showingCallerSheet = true
+                } label: {
+                    Label("联系人名片", systemImage: "person.crop.circle")
+                }
             } label: {
-                Label("联系人名片", systemImage: "person.crop.circle")
-            }
-        } label: {
-            VStack(spacing: 8) {
                 ZStack {
                     if isActive {
                         Circle()
@@ -445,16 +446,17 @@ struct ActiveCallView: View {
                         .allowsHitTesting(false)
                 }
                 .frame(width: tileSize, height: tileSize)
-
-                Text("更多")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: tileSize + 8)
+                .contentShape(Circle())
             }
+            .buttonStyle(.plain)
+
+            Text("更多")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: tileSize + 8)
         }
-        .buttonStyle(.plain)
     }
 
     private func endCallTile(tileSize: CGFloat) -> some View {
@@ -491,7 +493,7 @@ struct ActiveCallView: View {
             TimelineView(.periodic(from: recStart, by: 1.0)) { ctx in
                 let elapsed = max(0, Int(ctx.date.timeIntervalSince(recStart)))
                 callControlTile(
-                    title: NativeTimeFormatter.timerString(seconds: elapsed),
+                    verbatimTitle: NativeTimeFormatter.timerString(seconds: elapsed),
                     symbol: "record.circle",
                     isSelected: true,
                     activeIconColor: .red,
@@ -516,11 +518,47 @@ struct ActiveCallView: View {
     /// 严格复刻系统通话页按钮：未激活 = 原生 .glassEffect(.clear.interactive()) + 白图标；
     /// 激活 = 纯白亮面圆盘（强制 .light 玻璃环境杜绝夜间模式发灰）+ 独立锐利语义色图标 + 原生 .interactive() 液态玻璃弹性
     private func callControlTile(
-        title: String,
+        title: LocalizedStringKey,
         symbol: String,
         isSelected: Bool,
         activeIconColor: Color,
         tileSize: CGFloat = 74,
+        action: @escaping () -> Void
+    ) -> some View {
+        callControlTileBody(
+            labelView: Text(title),
+            symbol: symbol,
+            isSelected: isSelected,
+            activeIconColor: activeIconColor,
+            tileSize: tileSize,
+            action: action
+        )
+    }
+
+    private func callControlTile(
+        verbatimTitle: String,
+        symbol: String,
+        isSelected: Bool,
+        activeIconColor: Color,
+        tileSize: CGFloat = 74,
+        action: @escaping () -> Void
+    ) -> some View {
+        callControlTileBody(
+            labelView: Text(verbatimTitle),
+            symbol: symbol,
+            isSelected: isSelected,
+            activeIconColor: activeIconColor,
+            tileSize: tileSize,
+            action: action
+        )
+    }
+
+    private func callControlTileBody(
+        labelView: Text,
+        symbol: String,
+        isSelected: Bool,
+        activeIconColor: Color,
+        tileSize: CGFloat,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -545,7 +583,7 @@ struct ActiveCallView: View {
                 }
                 .frame(width: tileSize, height: tileSize)
 
-                Text(title)
+                labelView
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(1)

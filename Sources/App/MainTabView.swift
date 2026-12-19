@@ -3,6 +3,7 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var previousNonSearchTab: AppTab = .calls
 
     var body: some View {
@@ -40,8 +41,8 @@ struct MainTabView: View {
             }
             .tabViewSearchActivation(.searchTabSelection)
             .tabBarMinimizeBehavior(.automatic)
-            // 折叠/展开切换 horizontalSizeClass 时以新几何重建 TabView，彻底杜绝 iOS 27 右侧竖排 UITabBar 的 _UIBadgeView 角标红点脱轨飞出（选中 Tab 与各栏选中项均由 AppStore 无损保持）
-            .id(horizontalSizeClass)
+            // 折叠/展开或横竖屏切换 SizeClass 时按新几何干净实例化 TabView，杜绝右侧竖排/底栏切换时 _UIBadgeView 红点脱轨飞出
+            .id("\(horizontalSizeClass == .regular)-\(verticalSizeClass == .regular)")
             .onChange(of: store.selectedTab) { oldTab, newTab in
                 if newTab == .search {
                     if oldTab != .search {

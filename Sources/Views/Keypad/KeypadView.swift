@@ -16,12 +16,11 @@ struct KeypadView: View {
     @State private var showingNewContactSheet = false
 
     var body: some View {
-        // 多设备全尺寸自适应：
-        // - iPhone Duo 展开态（horizontalSizeClass == .regular）：严格 1:1 遵循 Apple 官方分栏规范——
-        //   左 50% 纯黑/纯白实时 T9 检索预览（电话号码 + 查看全部 / 姓名 + 查看全部），右 50% 浮层灰拨号盘（含左下角新建联系人键），分割线精确落在屏幕物理折痕 50%！
-        // - 直板机 iPhone 18 Pro / iPhone Duo 折叠态（.compact）：保持单栏自适应拨号键盘。
+        // 多设备全形态自适应：
+        // - iPhone Duo 展开横屏（horizontalSizeClass == .regular && 宽 > 高）：严格 50% / 50% 左实时 T9 检索 + 右拨号盘；
+        // - iPhone Duo 展开竖屏（沿着长边拿起，高 >= 宽）/ 折叠态 / 直板机 iPhone 18 Pro：单栏居中拨号键盘！
         GeometryReader { geo in
-            if horizontalSizeClass == .regular {
+            if horizontalSizeClass == .regular && geo.size.width > geo.size.height {
                 let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
                 let hingeW = floor(fullW * 0.5)
                 let leftPaneW = max(240, hingeW - geo.safeAreaInsets.leading)

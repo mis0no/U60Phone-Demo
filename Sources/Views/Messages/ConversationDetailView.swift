@@ -9,6 +9,7 @@ struct ConversationDetailView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let conversationID: UUID
+    var isSplitDetailPane: Bool = false
 
     @State private var draftText: String = ""
     @State private var selectedContactForDetail: PhoneContact?
@@ -26,7 +27,7 @@ struct ConversationDetailView: View {
                 // - 传统直板机（如 iPhone 18 Pro）：顶部水平导航栏安全区 >= 80pt，头像顶缘精确对齐左上角返回键；
                 // - iPhone Duo（折叠外屏/内屏右侧竖排系统栏）：顶部无水平导航栏，改由原生 .safeAreaInset(edge: .top) 自动为滚动内容留出精准高度，彻底零重叠！
                 GeometryReader { rootGeo in
-                    let isRegularSplit = (horizontalSizeClass == .regular)
+                    let isRegularSplit = isSplitDetailPane
                     let hasTopHorizontalNavBar = !isRegularSplit && rootGeo.safeAreaInsets.top >= 80
                     let topAnchorOffset = max(rootGeo.safeAreaInsets.top - 44, 16)
                     // 直板机：60pt 头像 + 32pt 胶囊 - 5pt 压叠 = 87pt；
@@ -167,8 +168,8 @@ struct ConversationDetailView: View {
                             }
                         }
                         .onAppear {
-                            // 仅在紧凑单栏推入时立即标为已读；展开双栏自动挂载默认预览页时不在开合帧内改动 Tab badge，避免红点飞出
-                            if horizontalSizeClass == .compact {
+                            // 仅在单栏推入时立即标为已读；横屏展开双栏自动挂载默认预览页时不在开合帧内改动 Tab badge
+                            if !isSplitDetailPane {
                                 store.markConversationRead(conversationID)
                             }
                             if let lastID = conversation.messages.last?.id {
@@ -178,7 +179,7 @@ struct ConversationDetailView: View {
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(horizontalSizeClass == .regular ? .hidden : .automatic, for: .navigationBar)
+                .toolbar(isSplitDetailPane ? .hidden : .automatic, for: .navigationBar)
                 .navigationDestination(item: $selectedContactForDetail) { contact in
                     ContactDetailView(contact: contact)
                 }

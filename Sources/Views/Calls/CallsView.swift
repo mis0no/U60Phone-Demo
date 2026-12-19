@@ -38,10 +38,6 @@ struct CallsView: View {
     @State private var addToExistingTarget: CallContactSheetTarget?
     @State private var newContactTarget: CallContactSheetTarget?
 
-    private var isSplitMode: Bool {
-        horizontalSizeClass == .regular
-    }
-
     private var activeSplitRecord: CallRecord? {
         if let id = store.selectedCallRecordID,
            let matched = filteredRecords.first(where: { $0.id == id }) {
@@ -66,16 +62,20 @@ struct CallsView: View {
     }
 
     var body: some View {
-        Group {
-            if isSplitMode {
-                // iPhone Duo 展开态：严格平行 50% / 50% 物理折痕双栏（对齐官方实测 512/1024，并清除左栏多余右侧安全区）
-                GeometryReader { splitGeo in
-                    let fullW = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
-                    let leftPaneW = max(250, floor(fullW * 0.5) - splitGeo.safeAreaInsets.leading)
+        GeometryReader { rootGeo in
+            // 仅在 iPhone Duo 展开横屏（宽 > 高）启用 50/50 平行双栏；
+            // 展开竖屏（沿长边拿起，高 >= 宽）与直板机/折叠态一致，每屏仅显示一级菜单，点击推入二级详情！
+            let isSplitMode = (horizontalSizeClass == .regular && rootGeo.size.width > rootGeo.size.height)
+            let isFoldedDuo = (!isSplitMode && rootGeo.safeAreaInsets.trailing >= 44)
+
+            Group {
+                if isSplitMode {
+                    let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
+                    let leftPaneW = max(250, floor(fullW * 0.5) - rootGeo.safeAreaInsets.leading)
 
                     HStack(spacing: 0) {
                         NavigationStack {
-                            callsListContent(isFoldedDuo: false)
+                            callsListContent(isSplitMode: true, isFoldedDuo: false)
                                 .background(ClearSplitLeftTrailingSafeArea())
                         }
                         .frame(width: leftPaneW)
@@ -101,15 +101,9 @@ struct CallsView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                }
-            } else {
-                // 直板机 iPhone 18 Pro（编辑左上 + 通话居中 + 筛选右上）
-                // 与 iPhone Duo 折叠态（通话紧贴左上 + 编辑右上 + 筛选在右侧竖排）
-                GeometryReader { compactGeo in
-                    let isFoldedDuo = compactGeo.safeAreaInsets.trailing >= 44
-
+                } else {
                     NavigationStack(path: $navPath) {
-                        callsListContent(isFoldedDuo: isFoldedDuo)
+                        callsListContent(isSplitMode: false, isFoldedDuo: isFoldedDuo)
                             .navigationDestination(for: UUID.self) { recordID in
                                 if let record = store.callRecords.first(where: { $0.id == recordID }) {
                                     CallDetailView(record: record)
@@ -128,10 +122,15 @@ struct CallsView: View {
                     }
                 }
             }
-        }
-        .onAppear {
-            if isSplitMode && store.selectedCallRecordID == nil {
-                store.selectedCallRecordID = filteredRecords.first?.id
+            .onAppear {
+                if isSplitMode && store.selectedCallRecordID == nil {
+                    store.selectedCallRecordID = filteredRecords.first?.id
+                }
+            }
+            .onChange(of: isSplitMode) { _, nowSplit in
+                if nowSplit && store.selectedCallRecordID == nil {
+                    store.selectedCallRecordID = filteredRecords.first?.id
+                }
             }
         }
         .onChange(of: navPath) { _, newPath in
@@ -157,7 +156,7 @@ struct CallsView: View {
     }
 
     @ViewBuilder
-    private func callsListContent(isFoldedDuo: Bool) -> some View {
+    private func callsListContent(isSplitMode: Bool, isFoldedDuo: Bool) -> some View {
         List {
             Section {
                 if filteredRecords.isEmpty {

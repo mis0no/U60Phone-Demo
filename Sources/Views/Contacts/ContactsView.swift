@@ -20,10 +20,6 @@ struct ContactsView: View {
     @State private var sharePayload: SharePayload?
     @State private var pendingDeleteContact: PhoneContact?
 
-    private var isSplitMode: Bool {
-        horizontalSizeClass == .regular
-    }
-
     private var activeSplitContactID: UUID? {
         if let id = store.selectedContactID,
            cachedGroupedContacts.contains(where: { $0.1.contains { $0.id == id } }) {
@@ -84,7 +80,7 @@ struct ContactsView: View {
                 return lhs.0 < rhs.0
             }
 
-        if isSplitMode {
+        if horizontalSizeClass == .regular {
             let stillExists = store.selectedContactID.map { id in
                 cachedGroupedContacts.contains { $0.1.contains { $0.id == id } }
             } ?? false
@@ -95,16 +91,19 @@ struct ContactsView: View {
     }
 
     var body: some View {
-        Group {
-            if isSplitMode {
-                // iPhone Duo 展开态：严格平行 50% / 50% 物理折痕双栏（对齐官方实测 513/1024，永不塌缩为子页面）
-                GeometryReader { splitGeo in
-                    let fullW = splitGeo.size.width + splitGeo.safeAreaInsets.leading + splitGeo.safeAreaInsets.trailing
-                    let leftPaneW = max(250, floor(fullW * 0.5) - splitGeo.safeAreaInsets.leading)
+        GeometryReader { rootGeo in
+            // 仅在 iPhone Duo 展开横屏（宽 > 高）启用 50/50 平行双栏；
+            // 展开竖屏（沿长边拿起）与折叠态/直板机一致，单栏全屏展示一级通讯录列表
+            let isSplitMode = (horizontalSizeClass == .regular && rootGeo.size.width > rootGeo.size.height)
+
+            Group {
+                if isSplitMode {
+                    let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
+                    let leftPaneW = max(250, floor(fullW * 0.5) - rootGeo.safeAreaInsets.leading)
 
                     HStack(spacing: 0) {
                         NavigationStack {
-                            contactsListContent
+                            contactsListContent(isSplitMode: true)
                                 .background(ClearSplitLeftTrailingSafeArea())
                         }
                         .frame(width: leftPaneW)
@@ -130,23 +129,27 @@ struct ContactsView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                }
-            } else {
-                // 直板机 iPhone 18 Pro 与 iPhone Duo 折叠态：100% 保持 v1.4.9 成熟单栏 NavigationStack
-                NavigationStack(path: $navPath) {
-                    contactsListContent
-                        .navigationDestination(for: UUID.self) { contactID in
-                            ContactDetailView(contactID: contactID)
-                        }
+                } else {
+                    NavigationStack(path: $navPath) {
+                        contactsListContent(isSplitMode: false)
+                            .navigationDestination(for: UUID.self) { contactID in
+                                ContactDetailView(contactID: contactID)
+                            }
+                    }
                 }
             }
-        }
-        .onAppear {
-            if cachedGroupedContacts.isEmpty {
-                rebuildGroupedContacts()
+            .onAppear {
+                if cachedGroupedContacts.isEmpty {
+                    rebuildGroupedContacts()
+                }
+                if isSplitMode && store.selectedContactID == nil {
+                    store.selectedContactID = firstAvailableContactID
+                }
             }
-            if isSplitMode && store.selectedContactID == nil {
-                store.selectedContactID = firstAvailableContactID
+            .onChange(of: isSplitMode) { _, nowSplit in
+                if nowSplit && store.selectedContactID == nil {
+                    store.selectedContactID = firstAvailableContactID
+                }
             }
         }
         .onChange(of: navPath) { _, newPath in
@@ -205,7 +208,8 @@ struct ContactsView: View {
         }
     }
 
-    private var contactsListContent: some View {
+    @ViewBuilder
+    private func contactsListContent(isSplitMode: Bool) -> some View {
         List {
             if cachedGroupedContacts.isEmpty {
                 ContentUnavailableView(
