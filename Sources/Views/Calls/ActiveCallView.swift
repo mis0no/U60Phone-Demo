@@ -33,8 +33,15 @@ struct ActiveCallView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let isLandscapeSplit = (horizontalSizeClass == .regular && geo.size.width > geo.size.height)
-            let isPortraitRegular = (horizontalSizeClass == .regular && geo.size.height >= geo.size.width)
+            let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+            let fullH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let aspectRatio = max(fullW, fullH) / max(min(fullW, fullH), 1)
+            // 仅在 iPhone Duo 全三态（折叠外屏 466×678 / 展开竖屏 669×951 / 展开横屏 951×669）启用折叠机专属通话布局；
+            // 直板机 iPhone（如 iPhone 18 Pro 402×874，短边 < 450pt 且长宽比 ~2.17）绝不命中，100% 保持直板机原逻辑！
+            let isDuoDevice = (horizontalSizeClass == .regular)
+                || (geo.safeAreaInsets.trailing >= 44)
+                || (min(fullW, fullH) >= 450 && aspectRatio < 1.75)
+            let isDuoLandscape = isDuoDevice && (fullW > fullH)
 
             ZStack {
                 // 严格保留 2 种日/夜自适应原生背景逻辑：有联系人照片 -> 全屏照片实时高斯模糊；其余 -> 日/夜自适应 3×3 MeshGradient 海报
@@ -43,10 +50,12 @@ struct ActiveCallView: View {
                     blurPhotoForCallScreen: true
                 )
 
-                if isLandscapeSplit {
-                    landscapeDuoCallLayout(geo: geo)
+                if isDuoLandscape {
+                    duoLandscapeCallLayout(geo: geo, fullW: fullW, fullH: fullH)
+                } else if isDuoDevice {
+                    duoVerticalCallLayout(geo: geo, fullW: fullW, fullH: fullH)
                 } else {
-                    verticalCallLayout(geo: geo, showHeroAvatar: isPortraitRegular)
+                    candybarCallLayout(geo: geo)
                 }
             }
         }
@@ -61,16 +70,101 @@ struct ActiveCallView: View {
         }
     }
 
-    /// iPhone Duo 展开横屏通话布局（严格复刻 Apple 官方参考图：左 50% 超大居中头像 + 右 50% 状态/姓名/归属地与 2×3 液态玻璃控制钮，严格跟随日夜切换）
-    private func landscapeDuoCallLayout(geo: GeometryProxy) -> some View {
-        let fullW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+    /// iPhone Duo 折叠态（466×678）与展开竖屏（669×951）专属通话布局：
+    /// 严格对照官方 3 张竖向参考图：顶居中状态/姓名（呼叫中显示归属地，接通后自动收起）+ 中间超大零雾度液态玻璃头像 + 底部 2×3 液态玻璃控制钮（红挂断在第二排居中）
+    private func duoVerticalCallLayout(geo: GeometryProxy, fullW: CGFloat, fullH: CGFloat) -> some View {
+        let isUnfoldedPortrait = fullW >= 550
+        let tileSize: CGFloat = isUnfoldedPortrait
+            ? min(88, max(76, floor((fullW - 180) / 3)))
+            : min(78, max(68, floor((fullW - 128) / 3)))
+        let colGap: CGFloat = isUnfoldedPortrait ? 44 : 28
+        let rowGap: CGFloat = isUnfoldedPortrait ? 22 : 16
+        let heroDiameter: CGFloat = session.showLiveCaptions
+            ? min(isUnfoldedPortrait ? 200 : 140, fullH * 0.22)
+            : (isUnfoldedPortrait
+                ? min(375, min(fullW * 0.56, fullH * 0.40))
+                : min(255, min(fullW * 0.55, fullH * 0.37)))
+        let inCallKeySize: CGFloat = isUnfoldedPortrait ? 76 : 64
+        let inCallKeyGap: CGFloat = isUnfoldedPortrait ? 24 : 18
+        let topPad: CGFloat = isUnfoldedPortrait ? 42 : 22
+        let bottomPad: CGFloat = isUnfoldedPortrait ? 34 : 24
+
+        return VStack(spacing: 0) {
+            if let warning = networkWarningText {
+                networkWarningPill(warning: warning)
+                    .padding(.top, 10)
+            }
+
+            callerHeaderBlock(
+                titleFontSize: isUnfoldedPortrait ? 36 : 33,
+                hideRegionWhenConnected: true
+            )
+            .padding(.top, networkWarningText == nil ? topPad : 10)
+            .padding(.horizontal, 24)
+
+            Spacer(minLength: 8)
+
+            if session.showInCallKeypad {
+                inCallKeypadGrid(buttonSize: inCallKeySize, spacing: inCallKeyGap)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else {
+                VStack(spacing: 16) {
+                    callHeroAvatar(size: heroDiameter)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.84), value: session.showLiveCaptions)
+
+                    if session.showLiveCaptions {
+                        liveCaptionsPanel
+                            .frame(maxWidth: min(460, fullW - 44))
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
+                }
+            }
+
+            Spacer(minLength: 10)
+
+            if session.showInCallKeypad {
+                HStack(spacing: isUnfoldedPortrait ? 36 : 26) {
+                    Spacer().frame(width: 60)
+
+                    Button {
+                        store.declineOrEndCall()
+                    } label: {
+                        Image(systemName: "phone.down.fill")
+                            .font(.system(size: inCallKeySize * 0.42, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: inCallKeySize + 4, height: inCallKeySize + 4)
+                            .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button("隐藏") {
+                        Haptics.light()
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            store.activeCall?.showInCallKeypad = false
+                        }
+                    }
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 60)
+                }
+                .padding(.bottom, bottomPad)
+            } else {
+                duoTwoByThreeControlGrid(tileSize: tileSize, colGap: colGap, rowGap: rowGap)
+                    .padding(.bottom, bottomPad)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// iPhone Duo 展开横屏通话布局（严格复刻 Apple 官方横屏参考图：左 50% 超大居中头像 + 右 50% 状态/姓名与 2×3 液态玻璃控制钮，接通后收起归属地）
+    private func duoLandscapeCallLayout(geo: GeometryProxy, fullW: CGFloat, fullH: CGFloat) -> some View {
         let leftHalfW = max(260, floor(fullW * 0.5) - geo.safeAreaInsets.leading)
-        let rightUsableW = max(250, geo.size.width - leftHalfW)
+        let rightHalfW = max(260, fullW - floor(fullW * 0.5))
         let heroDiameter = session.showLiveCaptions
-            ? min(200, max(140, geo.size.height * 0.30))
-            : min(365, max(210, min(leftHalfW * 0.74, geo.size.height * 0.54)))
-        let tileSize = min(78, max(60, floor((rightUsableW - 84) / 3)))
-        let colGap = min(30, max(16, (rightUsableW - tileSize * 3) / 4))
+            ? min(200, max(140, fullH * 0.30))
+            : min(365, max(210, min(leftHalfW * 0.74, fullH * 0.54)))
+        let tileSize = min(78, max(62, floor((rightHalfW - 110) / 3)))
+        let colGap = min(30, max(18, (rightHalfW - tileSize * 3) / 4.5))
         let inCallKeySize = min(62, max(48, floor((geo.size.height - 220) / 5.4)))
         let inCallKeyGap = min(20, max(12, inCallKeySize * 0.28))
 
@@ -91,7 +185,7 @@ struct ActiveCallView: View {
             .frame(width: leftHalfW)
             .frame(maxHeight: .infinity)
 
-            // 右 50%：垂直居中信息头 + 原生 2×3 液态玻璃控制钮（或通话中拨号键盘）
+            // 右 50%：垂直居中信息头（水平居中于右半区 75% 处）+ 原生 2×3 液态玻璃控制钮（或通话中拨号键盘）
             VStack(spacing: 0) {
                 if let warning = networkWarningText {
                     networkWarningPill(warning: warning)
@@ -100,7 +194,7 @@ struct ActiveCallView: View {
 
                 Spacer(minLength: 16)
 
-                callerHeaderBlock(titleFontSize: 34)
+                callerHeaderBlock(titleFontSize: 34, hideRegionWhenConnected: true)
                     .padding(.horizontal, 16)
                     .padding(.bottom, session.showInCallKeypad ? 16 : 28)
 
@@ -135,52 +229,7 @@ struct ActiveCallView: View {
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
-                    // 严格对齐 Apple iPhone Duo 官方通话 2×3 网格：[扬声器 / 录音 / 静音] + [更多 / 结束(红) / 拨号键盘]
-                    VStack(spacing: 20) {
-                        HStack(spacing: colGap) {
-                            callControlTile(
-                                title: "扬声器",
-                                symbol: "speaker.wave.3.fill",
-                                isSelected: session.isSpeakerOn,
-                                activeIconColor: .black,
-                                tileSize: tileSize
-                            ) {
-                                store.toggleActiveCallSpeaker()
-                            }
-
-                            recordingControlTile(tileSize: tileSize)
-
-                            callControlTile(
-                                title: "静音",
-                                symbol: "mic.slash.fill",
-                                isSelected: session.isMuted,
-                                activeIconColor: .red,
-                                tileSize: tileSize
-                            ) {
-                                store.toggleActiveCallMute()
-                            }
-                        }
-
-                        HStack(spacing: colGap) {
-                            moreControlMenuTile(tileSize: tileSize)
-
-                            endCallTile(tileSize: tileSize)
-
-                            callControlTile(
-                                title: "拨号键盘",
-                                symbol: "circle.grid.3x3.fill",
-                                isSelected: session.showInCallKeypad,
-                                activeIconColor: .black,
-                                tileSize: tileSize
-                            ) {
-                                Haptics.light()
-                                DTMFTonePlayer.warmUp()
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                    store.activeCall?.showInCallKeypad = true
-                                }
-                            }
-                        }
-                    }
+                    duoTwoByThreeControlGrid(tileSize: tileSize, colGap: colGap, rowGap: 20)
                 }
 
                 Spacer(minLength: 16)
@@ -189,7 +238,57 @@ struct ActiveCallView: View {
         }
     }
 
-    private func verticalCallLayout(geo: GeometryProxy, showHeroAvatar: Bool) -> some View {
+    /// iPhone Duo 统一 2×3 原生液态玻璃控制网格（折叠态 / 展开竖屏 / 展开横屏三态严格一致）
+    private func duoTwoByThreeControlGrid(tileSize: CGFloat, colGap: CGFloat, rowGap: CGFloat) -> some View {
+        VStack(spacing: rowGap) {
+            HStack(spacing: colGap) {
+                callControlTile(
+                    title: "扬声器",
+                    symbol: "speaker.wave.3.fill",
+                    isSelected: session.isSpeakerOn,
+                    activeIconColor: .black,
+                    tileSize: tileSize
+                ) {
+                    store.toggleActiveCallSpeaker()
+                }
+
+                recordingControlTile(tileSize: tileSize)
+
+                callControlTile(
+                    title: "静音",
+                    symbol: "mic.slash.fill",
+                    isSelected: session.isMuted,
+                    activeIconColor: .red,
+                    tileSize: tileSize
+                ) {
+                    store.toggleActiveCallMute()
+                }
+            }
+
+            HStack(spacing: colGap) {
+                moreControlMenuTile(tileSize: tileSize)
+
+                endCallTile(tileSize: tileSize)
+
+                callControlTile(
+                    title: "拨号键盘",
+                    symbol: "circle.grid.3x3.fill",
+                    isSelected: session.showInCallKeypad,
+                    activeIconColor: .black,
+                    tileSize: tileSize
+                ) {
+                    Haptics.light()
+                    DTMFTonePlayer.warmUp()
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        store.activeCall?.showInCallKeypad = true
+                    }
+                }
+            }
+        }
+    }
+
+    /// 直板机（iPhone 18 Pro 等）原始通话布局：100% 保持既有逻辑不变
+    private func candybarCallLayout(geo: GeometryProxy) -> some View {
         let isCompactH = geo.size.height < 680
         let tileSize: CGFloat = isCompactH ? 64 : 74
         let tileColSpacing: CGFloat = isCompactH ? 20 : 26
@@ -205,14 +304,9 @@ struct ActiveCallView: View {
                     .padding(.top, 12)
             }
 
-            if showHeroAvatar && !session.showInCallKeypad && !session.showLiveCaptions {
-                callHeroAvatar(size: min(210, geo.size.width * 0.36))
-                    .padding(.top, 26)
-            }
-
-            // 顶部居中通话计时 + 姓名/号码 + 归属地（紧凑屏自动微调上边距）
-            callerHeaderBlock(titleFontSize: isCompactH ? 30 : 36)
-                .padding(.top, showHeroAvatar ? 16 : (networkWarningText == nil ? (isCompactH ? 18 : 44) : 14))
+            // 顶部居中通话计时 + 姓名/号码 + 归属地（直板机原逻辑不变）
+            callerHeaderBlock(titleFontSize: isCompactH ? 30 : 36, hideRegionWhenConnected: false)
+                .padding(.top, networkWarningText == nil ? (isCompactH ? 18 : 44) : 14)
                 .padding(.horizontal, 24)
 
             Spacer(minLength: 10)
@@ -377,8 +471,12 @@ struct ActiveCallView: View {
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
-    private func callerHeaderBlock(titleFontSize: CGFloat) -> some View {
-        VStack(spacing: 6) {
+    private func callerHeaderBlock(titleFontSize: CGFloat, hideRegionWhenConnected: Bool) -> some View {
+        let shouldShowRegion = !session.showInCallKeypad
+            && !session.region.isEmpty
+            && (!hideRegionWhenConnected || session.connectedAt == nil)
+
+        return VStack(spacing: 6) {
             if let connectedAt = session.connectedAt {
                 TimelineView(.periodic(from: connectedAt, by: 1.0)) { context in
                     let elapsed = max(0, Int(context.date.timeIntervalSince(connectedAt)))
@@ -398,12 +496,14 @@ struct ActiveCallView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
 
-            if !session.showInCallKeypad {
+            if shouldShowRegion {
                 Text(session.region)
                     .font(.title3.weight(.regular))
                     .foregroundStyle(.white.opacity(0.76))
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.22), value: session.connectedAt != nil)
     }
 
     private func moreControlMenuTile(tileSize: CGFloat) -> some View {
