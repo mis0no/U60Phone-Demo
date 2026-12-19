@@ -610,7 +610,7 @@ struct MessagesView: View {
                     }
 
                     Text(conv.senderName)
-                        .font(.caption.weight(.medium))
+                        .font(.footnote.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }

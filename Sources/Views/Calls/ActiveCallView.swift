@@ -96,7 +96,7 @@ struct ActiveCallView: View {
             }
 
             callerHeaderBlock(
-                titleFontSize: isUnfoldedPortrait ? 36 : 33,
+                titleFontSize: isUnfoldedPortrait ? 38 : 34,
                 hideRegionWhenConnected: true
             )
             .padding(.top, networkWarningText == nil ? topPad : 10)
@@ -194,7 +194,7 @@ struct ActiveCallView: View {
 
                 Spacer(minLength: 16)
 
-                callerHeaderBlock(titleFontSize: 34, hideRegionWhenConnected: true)
+                callerHeaderBlock(titleFontSize: 36, hideRegionWhenConnected: true)
                     .padding(.horizontal, 16)
                     .padding(.bottom, session.showInCallKeypad ? 16 : 28)
 
@@ -481,12 +481,12 @@ struct ActiveCallView: View {
                 TimelineView(.periodic(from: connectedAt, by: 1.0)) { context in
                     let elapsed = max(0, Int(context.date.timeIntervalSince(connectedAt)))
                     Text(NativeTimeFormatter.timerString(seconds: elapsed))
-                        .font(.title3.monospacedDigit().weight(.medium))
+                        .font(.title2.monospacedDigit().weight(.medium))
                         .foregroundStyle(.white.opacity(0.80))
                 }
             } else {
                 Text("正在呼叫…")
-                    .font(.title3.weight(.medium))
+                    .font(.title2.weight(.medium))
                     .foregroundStyle(.white.opacity(0.76))
             }
 
@@ -550,12 +550,16 @@ struct ActiveCallView: View {
             }
             .buttonStyle(.plain)
 
-            Text("更多")
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.92))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: tileSize + 8)
+            Color.clear
+                .frame(width: tileSize, height: 20)
+                .overlay {
+                    Text("更多")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(width: tileSize + 22)
+                }
         }
     }
 
@@ -576,12 +580,16 @@ struct ActiveCallView: View {
                 }
                 .frame(width: tileSize, height: tileSize)
 
-                Text("结束")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: tileSize + 8)
+                Color.clear
+                    .frame(width: tileSize, height: 20)
+                    .overlay {
+                        Text("结束")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.92))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .frame(width: tileSize + 22)
+                    }
             }
         }
         .buttonStyle(.plain)
@@ -683,12 +691,16 @@ struct ActiveCallView: View {
                 }
                 .frame(width: tileSize, height: tileSize)
 
-                labelView
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: tileSize + 8)
+                Color.clear
+                    .frame(width: tileSize, height: 20)
+                    .overlay {
+                        labelView
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.92))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .frame(width: tileSize + 22)
+                    }
             }
         }
         .buttonStyle(.plain)

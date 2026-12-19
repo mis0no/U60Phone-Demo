@@ -69,7 +69,7 @@ struct CallDetailView: View {
                             callDetailHeroAvatar(size: heroSize)
 
                             Text(record.displayName)
-                                .font(.title.weight(.bold))
+                                .font(.system(size: heroSize < 190 ? 28 : 32, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.top, 4)
 
@@ -105,17 +105,17 @@ struct CallDetailView: View {
                         // 通话元数据卡片（半透明融入海报，宽屏自动限制可读最大宽度）
                         VStack(alignment: .leading, spacing: 12) {
                             Text(NativeTimeFormatter.detailDateTime(for: record.date))
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.76))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.78))
 
                             HStack {
                                 Label(directionLabel, systemImage: directionSymbol)
-                                    .font(.subheadline.weight(.medium))
+                                    .font(.body.weight(.medium))
                                     .foregroundStyle(record.direction == .missed ? Color(red: 1.0, green: 0.45, blue: 0.42) : .white)
                                 Spacer()
                                 Text(record.formattedDuration)
                                     .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.78))
+                                    .foregroundStyle(.white.opacity(0.80))
                             }
 
                             Rectangle()
@@ -124,8 +124,8 @@ struct CallDetailView: View {
 
                             HStack {
                                 Text("呼叫线路")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.white.opacity(0.76))
+                                    .font(.body)
+                                    .foregroundStyle(.white.opacity(0.78))
                                 Spacer()
                                 Text("中国联通 VoLTE · 家中 U60 Pro")
                                     .font(.subheadline.weight(.medium))
@@ -299,7 +299,7 @@ struct CallDetailView: View {
                     .frame(width: 58, height: 58)
                     .glassEffect(.clear.interactive(), in: .circle)
                 Text(title)
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.white.opacity(0.92))
             }
         }

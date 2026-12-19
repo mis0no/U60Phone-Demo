@@ -51,8 +51,8 @@ struct ConversationDetailView: View {
                                         .foregroundStyle(.secondary)
                                     if let firstDate = conversation.messages.first?.date {
                                         Text(NativeTimeFormatter.detailDateTime(for: firstDate))
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                     }
                                 }
                                 .padding(.top, 6)
@@ -73,7 +73,7 @@ struct ConversationDetailView: View {
 
                                     if showsTimeHeader {
                                         Text(NativeTimeFormatter.detailDateTime(for: msg.date))
-                                            .font(.caption2)
+                                            .font(.caption.weight(.medium))
                                             .foregroundStyle(.secondary)
                                             .padding(.top, 12)
                                             .padding(.bottom, 6)
@@ -211,7 +211,7 @@ struct ConversationDetailView: View {
                 }
 
                 Text(conversation.senderName)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 

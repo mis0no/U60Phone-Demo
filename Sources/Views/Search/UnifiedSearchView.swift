@@ -217,7 +217,7 @@ private struct UnifiedSearchContent: View {
                                                 Spacer()
                                                 if let date = conv.lastMessage?.date {
                                                     Text(NativeTimeFormatter.shortLabel(for: date))
-                                                        .font(.caption)
+                                                        .font(.subheadline)
                                                         .foregroundStyle(.secondary)
                                                 }
                                             }

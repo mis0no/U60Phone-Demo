@@ -44,10 +44,10 @@ struct IncomingCallView: View {
 
                             VStack(spacing: 6) {
                                 Text("来电")
-                                    .font(.title3.weight(.medium))
+                                    .font(.title2.weight(.medium))
                                     .foregroundStyle(.white.opacity(0.76))
                                 Text(session.displayName)
-                                    .font(.system(size: 34, weight: .bold))
+                                    .font(.system(size: 36, weight: .bold))
                                     .foregroundStyle(.white)
                                     .multilineTextAlignment(.center)
                                     .lineLimit(2)
@@ -115,8 +115,8 @@ struct IncomingCallView: View {
                         .frame(width: 54, height: 54)
                         .glassEffect(.clear.interactive(), in: .circle)
                     Text("提醒我")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.9))
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.92))
                 }
             }
             .buttonStyle(.plain)
@@ -136,8 +136,8 @@ struct IncomingCallView: View {
                         .frame(width: 54, height: 54)
                         .glassEffect(.clear.interactive(), in: .circle)
                     Text("信息")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.9))
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.92))
                 }
             }
             .buttonStyle(.plain)

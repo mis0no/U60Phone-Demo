@@ -52,9 +52,9 @@ struct ContactDetailView: View {
                                 heroAvatar(for: contact, size: heroSize)
                                     .padding(.top, geo.safeAreaInsets.top < 30 ? 32 : 10)
 
-                                // 联系人姓名（无下方归属地小字）
+                                // 联系人姓名（严格匹配原生实测 31pt 粗体，无下方归属地小字）
                                 Text(contact.name)
-                                    .font(.system(size: heroSize < 190 ? 24 : 28, weight: .bold))
+                                    .font(.system(size: heroSize < 190 ? 28 : 32, weight: .bold))
                                     .foregroundStyle(.white)
                                     .multilineTextAlignment(.center)
                                     .padding(.top, heroSize < 190 ? 14 : 18)
