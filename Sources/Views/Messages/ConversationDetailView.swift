@@ -7,8 +7,8 @@ private struct ScrollBounceState: Equatable {
 
 struct ConversationDetailView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let conversationID: UUID
-    var isInSplitView: Bool = false
 
     @State private var draftText: String = ""
     @State private var selectedContactForDetail: PhoneContact?
@@ -26,7 +26,8 @@ struct ConversationDetailView: View {
                 // - 传统直板机（如 iPhone 18 Pro）：顶部水平导航栏安全区 >= 80pt，头像顶缘精确对齐左上角返回键；
                 // - iPhone Duo（折叠外屏/内屏右侧竖排系统栏）：顶部无水平导航栏，改由原生 .safeAreaInset(edge: .top) 自动为滚动内容留出精准高度，彻底零重叠！
                 GeometryReader { rootGeo in
-                    let hasTopHorizontalNavBar = !isInSplitView && rootGeo.safeAreaInsets.top >= 80
+                    let isRegularSplit = (horizontalSizeClass == .regular)
+                    let hasTopHorizontalNavBar = !isRegularSplit && rootGeo.safeAreaInsets.top >= 80
                     let topAnchorOffset = max(rootGeo.safeAreaInsets.top - 44, 16)
                     // 60pt 头像 + 32pt 胶囊 - 5pt 压叠 = 87pt 视觉总高
                     let extraScrollClearance: CGFloat = hasTopHorizontalNavBar
@@ -124,16 +125,7 @@ struct ConversationDetailView: View {
                             bounceState = newState
                         }
                         .safeAreaInset(edge: .top, spacing: 0) {
-                            if isInSplitView {
-                                // iPhone Duo 展开态双栏（复刻官方示例图 1）：左上角紧凑横向液态玻璃胶囊 [小头像 + 名称 ›]
-                                HStack {
-                                    splitCompactContactHeader(for: conversation)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.top, 10)
-                                .padding(.bottom, 6)
-                            } else if !hasTopHorizontalNavBar {
+                            if !isRegularSplit && !hasTopHorizontalNavBar {
                                 floatingContactHeader(for: conversation)
                                     .padding(.top, 8)
                                     .padding(.bottom, 4)
@@ -170,6 +162,15 @@ struct ConversationDetailView: View {
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
+                // 仅在单栏紧凑态隐藏底栏；展开双栏保持 TabView 与角标红点 100% 稳定无闪烁！
+                .toolbar(horizontalSizeClass == .compact ? .hidden : .visible, for: .tabBar)
+                .toolbar {
+                    if horizontalSizeClass == .regular {
+                        ToolbarItem(placement: .topBarLeading) {
+                            splitCompactContactHeader(for: conversation)
+                        }
+                    }
+                }
                 .navigationDestination(item: $selectedContactForDetail) { contact in
                     ContactDetailView(contact: contact)
                 }
@@ -179,7 +180,7 @@ struct ConversationDetailView: View {
         }
     }
 
-    /// iPhone Duo 展开态双栏右侧对话窗左上角紧凑液态玻璃胶囊（[28pt 小头像 + 联系人名 ›]，严格对齐官方示例图 1）
+    /// iPhone Duo 展开态双栏右侧对话窗原生 ToolbarItem 胶囊（[26pt 头像 + 名称 ›]，交由系统工具栏自动渲染单层液态玻璃，避免玻璃叠玻璃）
     @ViewBuilder
     private func splitCompactContactHeader(for conversation: SMSConversation) -> some View {
         let matchedContact = store.contact(matching: conversation.phoneNumber)
@@ -188,30 +189,26 @@ struct ConversationDetailView: View {
         } label: {
             HStack(spacing: 8) {
                 if let matchedContact {
-                    ContactAvatarView(contact: matchedContact, size: 28, forceCircle: true)
+                    ContactAvatarView(contact: matchedContact, size: 26, forceCircle: true)
                 } else if conversation.isServiceSender {
                     ContactAvatarView(
                         initials: conversation.avatarInitials,
                         symbol: conversation.avatarSymbol,
-                        size: 28
+                        size: 26
                     )
                 } else {
-                    ContactAvatarView(initials: "", size: 28, isUnknownCaller: true)
+                    ContactAvatarView(initials: "", size: 26, isUnknownCaller: true)
                 }
 
                 Text(conversation.senderName)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 13)
-            .frame(height: 40)
-            .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
     }

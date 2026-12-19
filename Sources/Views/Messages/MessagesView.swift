@@ -11,25 +11,23 @@ enum MessageFilterMode: String, CaseIterable {
 struct MessagesView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var navPath: [UUID] = []
-    @State private var splitSelectedConvID: UUID?
+    @State private var selectedConversationID: UUID?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var filterMode: MessageFilterMode = .all
     @State private var showingNewMessageSheet = false
-    @State private var tabBarVisibility: Visibility = .visible
     @State private var isSelecting = false
     @State private var selectedIDs: Set<UUID> = []
     @State private var showingBatchDeleteConfirm = false
 
-    private var isSplitMode: Bool {
-        horizontalSizeClass == .regular
-    }
-
-    private var activeSplitConversationID: UUID? {
-        if let id = splitSelectedConvID,
+    private var activeDetailConversationID: UUID? {
+        if let id = selectedConversationID,
            store.conversations.contains(where: { $0.id == id }) {
             return id
         }
-        return store.conversations.first?.id
+        if horizontalSizeClass == .regular {
+            return store.conversations.first?.id
+        }
+        return nil
     }
 
     private var pinnedConversations: [SMSConversation] {
@@ -55,167 +53,79 @@ struct MessagesView: View {
     }
 
     var body: some View {
-        Group {
-            if isSplitMode {
-                // iPhone Duo 展开态原生双栏分屏（复刻官方示例图 1：左会话列表蓝胶囊高亮 + 右对话页左上角紧凑胶囊）
-                NavigationSplitView(columnVisibility: .constant(.all)) {
-                    messagesListCore
-                        .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 390)
-                } detail: {
-                    if let activeID = activeSplitConversationID {
-                        NavigationStack {
-                            ConversationDetailView(conversationID: activeID, isInSplitView: true)
-                        }
-                        .id(activeID)
-                    } else {
-                        ContentUnavailableView(
-                            "未选择对话",
-                            systemImage: "message.fill",
-                            description: Text("从左侧列表选择任意会话开始查看或回复短信。")
-                        )
+        // 单一原生 NavigationSplitView + 原生 List(selection:)：
+        // - 彻底移除 if/else 双树切换与手动 tabBarVisibility，开合屏幕时 TabView 与角标红点 100% 稳定无错位；
+        // - 折叠态自动单栏推栈，展开态由系统按 iPhone Duo 折痕自动分栏并原生渲染蓝色圆角选中胶囊！
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            List(selection: isSelecting ? .constant(nil as UUID?) : $selectedConversationID) {
+                // 最新验证码极速识别卡片（多选模式下隐藏保持列表整洁）
+                if !isSelecting, let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
+                    Section {
+                        otpBannerCard(sender: otp.sender, code: otp.code, date: otp.date, conversationID: otp.conversationID)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                     }
                 }
-                .navigationSplitViewStyle(.balanced)
-            } else {
-                NavigationStack(path: $navPath) {
-                    messagesListCore
-                        .navigationDestination(for: UUID.self) { convID in
-                            ConversationDetailView(conversationID: convID)
-                        }
-                }
-            }
-        }
-        .onChange(of: horizontalSizeClass) { _, newClass in
-            if newClass == .regular {
-                if let pushedID = navPath.last {
-                    splitSelectedConvID = pushedID
-                    navPath.removeAll()
-                } else if splitSelectedConvID == nil {
-                    splitSelectedConvID = store.conversations.first?.id
-                }
-                if !isSelecting {
-                    tabBarVisibility = .visible
-                }
-            }
-        }
-        .sheet(isPresented: $showingNewMessageSheet) {
-            NewMessageSheet { openedID in
-                openConversation(openedID)
-            }
-        }
-    }
 
-    private var messagesListCore: some View {
-        List {
-            // 最新验证码极速识别卡片（系统蓝配色；多选模式下隐藏保持列表整洁）
-            if !isSelecting, let otp = store.latestOTPItem, filterMode == .all || filterMode == .otp {
+                // iOS 信息原生 3 列置顶对话网格
+                if !pinnedConversations.isEmpty {
+                    Section {
+                        pinnedGrid
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+
                 Section {
-                    otpBannerCard(sender: otp.sender, code: otp.code, date: otp.date, conversationID: otp.conversationID)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                }
-            }
-
-            // iOS 信息原生 3 列置顶对话网格
-            if !pinnedConversations.isEmpty {
-                Section {
-                    pinnedGrid
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                }
-            }
-
-            Section {
-                if listConversations.isEmpty {
-                    ContentUnavailableView(
-                        filterMode == .unread ? "无未读信息" : "暂无信息",
-                        systemImage: "message.fill",
-                        description: Text("所有发往家中联通卡的短信都会通过 APNs 实时推送到这里。")
-                    )
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                } else {
-                    ForEach(listConversations) { conv in
-                        let matchedContact = store.contact(matching: conv.phoneNumber)
-                        let isSplitHighlighted = isSplitMode && !isSelecting && activeSplitConversationID == conv.id
-                        let isNavHighlighted = !isSplitMode && !isSelecting && navPath.last == conv.id
-                        let isMultiSelected = isSelecting && selectedIDs.contains(conv.id)
-
-                        Group {
-                            if isSelecting {
-                                Button {
-                                    toggleSelection(conv.id)
-                                } label: {
-                                    ConversationRow(
-                                        conversation: conv,
-                                        matchedContact: matchedContact,
-                                        isSelecting: true,
-                                        isSelected: isMultiSelected,
-                                        isSplitSelected: false
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                            } else if isSplitMode {
-                                Button {
-                                    openConversation(conv.id)
-                                } label: {
-                                    ConversationRow(
-                                        conversation: conv,
-                                        matchedContact: matchedContact,
-                                        isSelecting: false,
-                                        isSelected: false,
-                                        isSplitSelected: isSplitHighlighted
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    conversationContextMenu(for: conv)
-                                } preview: {
-                                    PureChatBubblePreview(conversation: conv)
-                                        .frame(width: 344, height: 370)
-                                }
-                            } else {
-                                NavigationLink(value: conv.id) {
-                                    ConversationRow(
-                                        conversation: conv,
-                                        matchedContact: matchedContact,
-                                        isSelecting: false,
-                                        isSelected: false,
-                                        isSplitSelected: false
-                                    )
-                                }
-                                .navigationLinkIndicatorVisibility(.hidden)
-                                .contextMenu {
-                                    conversationContextMenu(for: conv)
-                                } preview: {
-                                    PureChatBubblePreview(conversation: conv)
-                                        .frame(width: 344, height: 370)
-                                }
-                            }
-                        }
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(isSplitHighlighted ? .hidden : .visible, edges: .bottom)
-                        .listRowBackground(
-                            Group {
-                                if isSplitHighlighted {
-                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .fill(Color.blue)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 2)
-                                } else if isMultiSelected {
-                                    Color(uiColor: .secondarySystemFill)
-                                } else if isNavHighlighted {
-                                    Color(uiColor: .systemFill)
-                                } else {
-                                    Color.clear
-                                }
-                            }
+                    if listConversations.isEmpty {
+                        ContentUnavailableView(
+                            filterMode == .unread ? "无未读信息" : "暂无信息",
+                            systemImage: "message.fill",
+                            description: Text("所有发往家中联通卡的短信都会通过 APNs 实时推送到这里。")
                         )
-                        .animation(.easeOut(duration: 0.20), value: isNavHighlighted)
-                        .animation(.easeOut(duration: 0.18), value: isSplitHighlighted)
-                        .animation(.easeOut(duration: 0.16), value: isMultiSelected)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    } else {
+                        ForEach(listConversations) { conv in
+                            let matchedContact = store.contact(matching: conv.phoneNumber)
+                            let isMultiSelected = isSelecting && selectedIDs.contains(conv.id)
+
+                            Group {
+                                if isSelecting {
+                                    Button {
+                                        toggleSelection(conv.id)
+                                    } label: {
+                                        ConversationRow(
+                                            conversation: conv,
+                                            matchedContact: matchedContact,
+                                            isSelecting: true,
+                                            isSelected: isMultiSelected
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    NavigationLink(value: conv.id) {
+                                        ConversationRow(
+                                            conversation: conv,
+                                            matchedContact: matchedContact,
+                                            isSelecting: false,
+                                            isSelected: false
+                                        )
+                                    }
+                                    .navigationLinkIndicatorVisibility(.hidden)
+                                    .contextMenu {
+                                        conversationContextMenu(for: conv)
+                                    } preview: {
+                                        PureChatBubblePreview(conversation: conv)
+                                            .frame(width: 344, height: 370)
+                                    }
+                                }
+                            }
+                            .tag(conv.id)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(isMultiSelected ? Color(uiColor: .secondarySystemFill) : nil)
                             // 左侧滑出系统蓝「标为已读/未读」（多选模式下禁用侧滑）
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                 if !isSelecting {
@@ -260,7 +170,7 @@ struct MessagesView: View {
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
             .navigationBarTitleDisplayMode(.large)
-            .toolbar(tabBarVisibility, for: .tabBar)
+            .toolbar(isSelecting && horizontalSizeClass == .compact ? .hidden : .visible, for: .tabBar)
             .safeAreaInset(edge: .bottom) {
                 if isSelecting {
                     selectionBottomBar
@@ -268,16 +178,14 @@ struct MessagesView: View {
                 }
             }
             .onAppear {
-                if splitSelectedConvID == nil {
-                    splitSelectedConvID = store.conversations.first?.id
+                if horizontalSizeClass == .regular && selectedConversationID == nil {
+                    selectedConversationID = store.conversations.first?.id
                 }
                 if let pendingID = store.pendingConversationIDToOpen {
                     store.pendingConversationIDToOpen = nil
                     if isSelecting { exitSelectionMode() }
                     filterMode = .all
-                    openConversation(pendingID, replaceStack: true)
-                } else if (isSplitMode || navPath.isEmpty) && !isSelecting && tabBarVisibility != .visible {
-                    tabBarVisibility = .visible
+                    openConversation(pendingID)
                 }
             }
             .onChange(of: store.pendingConversationIDToOpen) { _, pendingID in
@@ -285,14 +193,11 @@ struct MessagesView: View {
                 store.pendingConversationIDToOpen = nil
                 if isSelecting { exitSelectionMode() }
                 filterMode = .all
-                openConversation(pendingID, replaceStack: true)
+                openConversation(pendingID)
             }
-            .onChange(of: navPath) { _, newPath in
-                if let activeID = newPath.last {
+            .onChange(of: selectedConversationID) { _, activeID in
+                if let activeID {
                     store.markConversationRead(activeID)
-                    if !isSplitMode { tabBarVisibility = .hidden }
-                } else if !isSelecting {
-                    tabBarVisibility = .visible
                 }
             }
             .toolbar {
@@ -369,11 +274,37 @@ struct MessagesView: View {
                 titleVisibility: .visible
             ) {
                 Button("删除", role: .destructive) {
+                    if let active = selectedConversationID, selectedIDs.contains(active) {
+                        selectedConversationID = nil
+                    }
                     store.deleteConversations(selectedIDs)
                     exitSelectionMode()
                 }
                 Button("取消", role: .cancel) {}
             }
+        } detail: {
+            if let activeID = activeDetailConversationID {
+                ConversationDetailView(conversationID: activeID)
+                    .id(activeID)
+            } else {
+                ContentUnavailableView(
+                    "未选择对话",
+                    systemImage: "message.fill",
+                    description: Text("从左侧列表选择任意会话开始查看或回复短信。")
+                )
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: horizontalSizeClass) { _, newClass in
+            if newClass == .regular && selectedConversationID == nil {
+                selectedConversationID = store.conversations.first?.id
+            }
+        }
+        .sheet(isPresented: $showingNewMessageSheet) {
+            NewMessageSheet { openedID in
+                openConversation(openedID)
+            }
+        }
     }
 
     @ViewBuilder
@@ -467,7 +398,6 @@ struct MessagesView: View {
         selectedIDs.removeAll()
         withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
             isSelecting = true
-            tabBarVisibility = .hidden
         }
     }
 
@@ -476,9 +406,6 @@ struct MessagesView: View {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
             isSelecting = false
             selectedIDs.removeAll()
-            if navPath.isEmpty {
-                tabBarVisibility = .visible
-            }
         }
     }
 
@@ -491,19 +418,9 @@ struct MessagesView: View {
         }
     }
 
-    private func openConversation(_ id: UUID, replaceStack: Bool = false) {
+    private func openConversation(_ id: UUID) {
         store.markConversationRead(id)
-        if isSplitMode {
-            splitSelectedConvID = id
-            if !isSelecting { tabBarVisibility = .visible }
-        } else {
-            tabBarVisibility = .hidden
-            if replaceStack {
-                navPath = [id]
-            } else if navPath.last != id {
-                navPath.append(id)
-            }
-        }
+        selectedConversationID = id
     }
 
     private func otpBannerCard(sender: String, code: String, date: Date, conversationID: UUID) -> some View {
@@ -599,7 +516,7 @@ struct MessagesView: View {
                 .overlay {
                     NativeConversationPeekOverlay(
                         conversation: conv,
-                        isSelected: navPath.last == conv.id,
+                        isSelected: selectedConversationID == conv.id,
                         highlightCornerRadius: 18,
                         onTap: { openConversation(conv.id) },
                         onCommitPreview: { openConversation(conv.id) },
@@ -858,7 +775,6 @@ private struct ConversationRow: View {
     let matchedContact: PhoneContact?
     var isSelecting: Bool = false
     var isSelected: Bool = false
-    var isSplitSelected: Bool = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
@@ -871,7 +787,7 @@ private struct ConversationRow: View {
                     .padding(.trailing, 14)
             } else {
                 Circle()
-                    .fill(conversation.unreadCount > 0 ? (isSplitSelected ? Color.white : Color.blue) : Color.clear)
+                    .fill(conversation.unreadCount > 0 ? Color.blue : Color.clear)
                     .frame(width: 10, height: 10)
                     .padding(.leading, 8)
                     .padding(.trailing, 8)
@@ -896,7 +812,7 @@ private struct ConversationRow: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(conversation.senderName)
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(isSplitSelected ? Color.white : Color.primary)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
 
                     Spacer(minLength: 8)
@@ -905,9 +821,9 @@ private struct ConversationRow: View {
                         if let date = conversation.lastMessage?.date {
                             Text(NativeTimeFormatter.shortLabel(for: date))
                                 .font(.subheadline)
-                                .foregroundStyle(isSplitSelected ? Color.white.opacity(0.85) : Color.secondary)
+                                .foregroundStyle(.secondary)
                         }
-                        if !isSelecting && !isSplitSelected {
+                        if !isSelecting {
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.tertiary)
@@ -918,7 +834,7 @@ private struct ConversationRow: View {
                 HStack(alignment: .top, spacing: 6) {
                     Text(conversation.lastMessage?.text ?? "暂无消息")
                         .font(.subheadline)
-                        .foregroundStyle(isSplitSelected ? Color.white.opacity(0.88) : Color.secondary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(2, reservesSpace: true)
 
                     Spacer(minLength: 4)
@@ -926,7 +842,7 @@ private struct ConversationRow: View {
                     if conversation.isMuted {
                         Image(systemName: "bell.slash.fill")
                             .font(.caption)
-                            .foregroundStyle(isSplitSelected ? Color.white.opacity(0.80) : Color.secondary)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
