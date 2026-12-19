@@ -59,12 +59,19 @@ struct MessagesView: View {
 
     var body: some View {
         GeometryReader { rootGeo in
-            // 仅在 iPhone Duo 展开横屏（宽 > 高）启用双栏分屏；展开竖屏（沿长边拿起）与折叠态/直板机均为单栏一屏一级菜单
-            let isSplitMode = (horizontalSizeClass == .regular && rootGeo.size.width > rootGeo.size.height)
+            // 使用真实 UIWindow 宽高判断横竖屏（避免竖屏弹起软键盘导致 rootGeo.size.height 缩小到小于宽度，误翻转为横屏分屏把输入框销毁）
+            let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
+            let fullH = rootGeo.size.height + rootGeo.safeAreaInsets.top + rootGeo.safeAreaInsets.bottom
+            let windowBounds: CGRect? = {
+                let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+                return (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.bounds
+            }()
+            let isLandscapeOrientation = windowBounds.map { $0.width > $0.height } ?? (fullW > fullH)
+            let isSplitMode = (horizontalSizeClass == .regular && isLandscapeOrientation)
 
             Group {
                 if isSplitMode {
-                    let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
                     let leftPaneW = max(290, min(370, floor(fullW * 0.37))) - rootGeo.safeAreaInsets.leading
 
                     HStack(spacing: 0) {
