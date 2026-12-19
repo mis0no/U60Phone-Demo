@@ -57,6 +57,7 @@ struct CallDetailView: View {
         let usesDarkStatusBar = (colorScheme == .light && matchedContact?.avatarImageData == nil)
 
         GeometryReader { geo in
+            let totalW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
             let totalH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             let windowBounds: CGRect? = {
                 let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -65,13 +66,22 @@ struct CallDetailView: View {
             }()
             let isLandscapeWindow = windowBounds.map { $0.width > $0.height } ?? false
             let isDuoLandscapeDetail = (horizontalSizeClass == .regular && isLandscapeWindow)
-            // iPhone Duo 展开横屏右栏点对点复刻 Apple 官方通话详情截图：头像直径 27.9%H (187pt)，头像物理顶距 17.1%H (114pt)
+            let isDuoPortraitDetail = (horizontalSizeClass == .regular && !isLandscapeWindow)
+            // 点对点复刻 Apple iPhone Duo 官方截图：
+            // - 展开横屏右栏 (1024×720)：头像直径 27.9%H (186pt)，头像顶距 17.1%H (114pt)，卡片宽 39.1%W
+            // - 展开竖屏全屏 (720×1024)：头像直径 29.0%H (276pt)，头像顶距 12.0%H (114pt)，卡片宽 70.0%W (468pt)
             let heroSize: CGFloat = isDuoLandscapeDetail
                 ? min(210, max(160, floor(totalH * 0.279)))
-                : min(225, max(140, min(geo.size.width * 0.56, totalH * 0.26)))
+                : (isDuoPortraitDetail
+                    ? min(296, max(230, min(totalW * 0.44, floor(totalH * 0.290))))
+                    : min(225, max(140, min(geo.size.width * 0.56, totalH * 0.26))))
             let heroTopPad: CGFloat = isDuoLandscapeDetail
                 ? max(16, floor(totalH * 0.171) - geo.safeAreaInsets.top)
-                : (geo.safeAreaInsets.top < 30 ? 32 : 8)
+                : (isDuoPortraitDetail
+                    ? max(16, floor(totalH * 0.120) - geo.safeAreaInsets.top)
+                    : (geo.safeAreaInsets.top < 30 ? 32 : 8))
+            let cardMaxWidth: CGFloat = isDuoPortraitDetail ? max(400, floor(totalW * 0.70)) : 520
+            let cardHorizontalPadding: CGFloat = isDuoLandscapeDetail ? 12 : 16
 
             ZStack {
                 // 同步日/夜 3×3 MeshGradient 全屏海报，让头像与 4 颗按钮保持自然光学折射
@@ -116,7 +126,7 @@ struct CallDetailView: View {
                         }
                         .padding(.top, heroTopPad)
 
-                        // 通话元数据卡片（半透明融入海报，宽屏自动限制可读最大宽度）
+                        // 通话元数据卡片（半透明融入海报，按展开竖屏 70%W / 横屏 39%W 居中）
                         VStack(alignment: .leading, spacing: 12) {
                             Text(NativeTimeFormatter.detailDateTime(for: record.date))
                                 .font(.subheadline.weight(.semibold))
@@ -148,14 +158,14 @@ struct CallDetailView: View {
                         }
                         .padding(18)
                         .background(translucentCardColor, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        .frame(maxWidth: 520)
-                        .padding(.horizontal, 16)
+                        .frame(maxWidth: cardMaxWidth)
+                        .padding(.horizontal, cardHorizontalPadding)
 
                         // 录音播放器 + AI 摘要 + 逐句转写
                         if record.hasRecording {
                             recordingCard
-                                .frame(maxWidth: 520)
-                                .padding(.horizontal, 16)
+                                .frame(maxWidth: cardMaxWidth)
+                                .padding(.horizontal, cardHorizontalPadding)
                         }
                     }
                     .frame(maxWidth: .infinity)

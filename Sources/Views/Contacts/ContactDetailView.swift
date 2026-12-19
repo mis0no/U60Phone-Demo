@@ -39,6 +39,7 @@ struct ContactDetailView: View {
                 let usesDarkStatusBar = (colorScheme == .light && contact.avatarImageData == nil)
 
                 GeometryReader { geo in
+                    let totalW = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
                     let totalH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
                     let windowBounds: CGRect? = {
                         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -47,14 +48,24 @@ struct ContactDetailView: View {
                     }()
                     let isLandscapeWindow = windowBounds.map { $0.width > $0.height } ?? false
                     let isDuoLandscapeDetail = (horizontalSizeClass == .regular && isLandscapeWindow)
-                    // iPhone Duo 展开横屏右栏点对点复刻 Apple 官方截图：头像直径 27.9%H (187pt)，头像物理顶距 17.1%H (114pt)
+                    let isDuoPortraitDetail = (horizontalSizeClass == .regular && !isLandscapeWindow)
+                    // 点对点复刻 Apple iPhone Duo 官方截图：
+                    // - 展开横屏右栏 (1024×720)：头像直径 27.9%H (186pt)，头像顶距 17.1%H (114pt)，卡片宽 39.1%W
+                    // - 展开竖屏全屏 (720×1024)：头像直径 29.0%H (276pt)，头像顶距 12.0%H (114pt)，卡片宽 70.0%W (468pt)
+                    // - 折叠态 & 直板机 iPhone 18 Pro：保持原已校准参数不变
                     let heroSize: CGFloat = isDuoLandscapeDetail
                         ? min(210, max(160, floor(totalH * 0.279)))
-                        : min(225, max(140, min(geo.size.width * 0.56, totalH * 0.26)))
+                        : (isDuoPortraitDetail
+                            ? min(296, max(230, min(totalW * 0.44, floor(totalH * 0.290))))
+                            : min(225, max(140, min(geo.size.width * 0.56, totalH * 0.26))))
                     let heroTopPad: CGFloat = isDuoLandscapeDetail
                         ? max(16, floor(totalH * 0.171) - geo.safeAreaInsets.top)
-                        : (geo.safeAreaInsets.top < 30 ? 32 : 10)
+                        : (isDuoPortraitDetail
+                            ? max(16, floor(totalH * 0.120) - geo.safeAreaInsets.top)
+                            : (geo.safeAreaInsets.top < 30 ? 32 : 10))
                     let actionSize: CGFloat = geo.size.width < 360 ? 56 : 62
+                    let cardMaxWidth: CGFloat = isDuoPortraitDetail ? max(400, floor(totalW * 0.70)) : 520
+                    let cardHorizontalPadding: CGFloat = isDuoLandscapeDetail ? 12 : 16
 
                     ZStack {
                         // 原生 3×3 MeshGradient 日/夜自适应全屏海报，为上层 .glassEffect(.clear) 提供真实光学折射
@@ -105,11 +116,11 @@ struct ContactDetailView: View {
                                 }
                                 .padding(.top, heroSize < 190 ? 14 : 18)
 
-                                // 仅保留全部电话号码单卡（iPhone Duo 内屏等宽屏下自动限制可读最大宽度）
+                                // 仅保留全部电话号码单卡（iPhone Duo 展开竖屏严格按 70%W 居中，展开横屏按右栏 39%W 居中）
                                 phoneNumbersCard(for: contact)
-                                    .frame(maxWidth: 520)
+                                    .frame(maxWidth: cardMaxWidth)
                                     .padding(.top, 20)
-                                    .padding(.horizontal, 16)
+                                    .padding(.horizontal, cardHorizontalPadding)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, 36)

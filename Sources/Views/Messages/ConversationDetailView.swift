@@ -27,13 +27,22 @@ struct ConversationDetailView: View {
                 // - 传统直板机（如 iPhone 18 Pro）：顶部水平导航栏安全区 >= 80pt，头像顶缘精确对齐左上角返回键；
                 // - iPhone Duo（折叠外屏/内屏右侧竖排系统栏）：顶部无水平导航栏，改由原生 .safeAreaInset(edge: .top) 自动为滚动内容留出精准高度，彻底零重叠！
                 GeometryReader { rootGeo in
+                    let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
+                    let fullH = rootGeo.size.height + rootGeo.safeAreaInsets.top + rootGeo.safeAreaInsets.bottom
+                    let aspectRatio = max(fullW, fullH) / max(min(fullW, fullH), 1)
                     let isRegularSplit = isSplitDetailPane
-                    let hasTopHorizontalNavBar = !isRegularSplit && rootGeo.safeAreaInsets.top >= 80
+                    let isFoldedDuo = (!isRegularSplit && rootGeo.safeAreaInsets.trailing >= 44)
+                    let isUnfoldedPortrait = (!isRegularSplit && !isFoldedDuo && (horizontalSizeClass == .regular || (min(fullW, fullH) >= 450 && aspectRatio < 1.75)))
+                    let usesDuoCompactPill = (isRegularSplit || isFoldedDuo || isUnfoldedPortrait)
+                    let hasTopHorizontalNavBar = !usesDuoCompactPill && rootGeo.safeAreaInsets.top >= 80
                     let topAnchorOffset = max(rootGeo.safeAreaInsets.top - 44, 16)
-                    // 直板机：60pt 头像 + 32pt 胶囊 - 5pt 压叠 = 87pt；
-                    // 展开态双栏：左上方悬浮原生液态玻璃联系人胶囊（46pt 高 + 12pt 上边距），留出 64pt 让首条消息不遮挡且可平滑滚入胶囊下方
-                    let extraScrollClearance: CGFloat = isRegularSplit
-                        ? 64
+                    // 严格复刻官方三态信息对话页截图（折叠外屏 / 展开竖屏 / 展开横屏）：
+                    // - 三态 iPhone Duo 统一在左上角悬浮原生横向液态玻璃胶囊（[36pt 圆形头像 + 名称 + ›]，46pt 高），气泡平滑滚入胶囊下方；
+                    //   展开竖屏自动让出左上角系统返回键（leading 76pt），折叠外屏与展开横屏紧贴左侧（leading 18pt）；
+                    // - 直板机 iPhone 18 Pro 保持 60pt 头像压叠 32pt 居中胶囊不变！
+                    let duoPillLeading: CGFloat = isUnfoldedPortrait ? 76 : 18
+                    let extraScrollClearance: CGFloat = usesDuoCompactPill
+                        ? max(16, 76 - rootGeo.safeAreaInsets.top)
                         : (hasTopHorizontalNavBar
                             ? max(14, (topAnchorOffset + 87) - rootGeo.safeAreaInsets.top + 8)
                             : 6)
@@ -129,7 +138,7 @@ struct ConversationDetailView: View {
                             bounceState = newState
                         }
                         .safeAreaInset(edge: .top, spacing: 0) {
-                            if !isRegularSplit && !hasTopHorizontalNavBar {
+                            if !usesDuoCompactPill && !hasTopHorizontalNavBar {
                                 floatingContactHeader(for: conversation)
                                     .padding(.top, 8)
                                     .padding(.bottom, 4)
@@ -151,13 +160,14 @@ struct ConversationDetailView: View {
                             }
                         }
                         .overlay(alignment: .topLeading) {
-                            if isRegularSplit {
+                            if usesDuoCompactPill {
                                 HStack(spacing: 0) {
                                     splitCompactContactHeader(for: conversation)
                                     Spacer(minLength: 24)
                                 }
-                                .padding(.top, 12)
-                                .padding(.leading, 16)
+                                .padding(.top, 24)
+                                .padding(.leading, duoPillLeading)
+                                .ignoresSafeArea(edges: .top)
                             }
                         }
                         .onChange(of: conversation.messages.count) { _, _ in
@@ -199,15 +209,15 @@ struct ConversationDetailView: View {
         } label: {
             HStack(alignment: .center, spacing: 8) {
                 if let matchedContact {
-                    ContactAvatarView(contact: matchedContact, size: 32, forceCircle: true)
+                    ContactAvatarView(contact: matchedContact, size: 36, forceCircle: true)
                 } else if conversation.isServiceSender {
                     ContactAvatarView(
                         initials: conversation.avatarInitials,
                         symbol: conversation.avatarSymbol,
-                        size: 32
+                        size: 36
                     )
                 } else {
-                    ContactAvatarView(initials: "", size: 32, isUnknownCaller: true)
+                    ContactAvatarView(initials: "", size: 36, isUnknownCaller: true)
                 }
 
                 Text(conversation.senderName)
@@ -219,7 +229,7 @@ struct ConversationDetailView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
-            .padding(.leading, 7)
+            .padding(.leading, 6)
             .padding(.trailing, 14)
             .frame(height: 46)
             .contentShape(Capsule())

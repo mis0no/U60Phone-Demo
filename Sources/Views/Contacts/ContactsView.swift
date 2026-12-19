@@ -105,8 +105,8 @@ struct ContactsView: View {
             // 展开竖屏（沿长边拿起）与折叠态/直板机一致，单栏全屏展示一级通讯录列表
             let isSplitMode = (horizontalSizeClass == .regular && isLandscapeOrientation)
             let isFoldedDuo = (!isSplitMode && rootGeo.safeAreaInsets.trailing >= 44)
-            let isUnfoldedPortrait = (horizontalSizeClass == .regular && !isSplitMode)
-            let useLargeTitle = (isFoldedDuo || isUnfoldedPortrait)
+            // 严格复刻官方截图：折叠态用 .large 左上角粗体大标题（与通话/信息一致），展开竖屏与展开横屏/直板机用 .inline 居中标题（左筛选、中标题、右 +）
+            let useLargeTitle = isFoldedDuo
 
             Group {
                 if isSplitMode {

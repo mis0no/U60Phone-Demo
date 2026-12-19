@@ -72,7 +72,8 @@ struct MessagesView: View {
 
             Group {
                 if isSplitMode {
-                    let leftPaneW = max(290, min(370, floor(fullW * 0.37))) - rootGeo.safeAreaInsets.leading
+                    // 严格复刻官方 1024×720 信息分屏实测分割线 x = 402/1024 = 39.26%W
+                    let leftPaneW = max(300, min(390, floor(fullW * 0.393))) - rootGeo.safeAreaInsets.leading
 
                     HStack(spacing: 0) {
                         NavigationStack {
