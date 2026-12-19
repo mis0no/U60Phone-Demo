@@ -100,7 +100,7 @@ struct CallDetailView: View {
                             }
                             .padding(.top, 6)
                         }
-                        .padding(.top, 8)
+                        .padding(.top, geo.safeAreaInsets.top < 30 ? 32 : 8)
 
                         // 通话元数据卡片（半透明融入海报，宽屏自动限制可读最大宽度）
                         VStack(alignment: .leading, spacing: 12) {

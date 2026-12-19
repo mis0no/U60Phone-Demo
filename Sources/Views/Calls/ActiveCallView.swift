@@ -449,6 +449,9 @@ struct ActiveCallView: View {
                 Text("更多")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: tileSize + 8)
             }
         }
         .buttonStyle(.plain)
@@ -459,15 +462,24 @@ struct ActiveCallView: View {
             store.declineOrEndCall()
         } label: {
             VStack(spacing: 8) {
-                Image(systemName: "phone.down.fill")
-                    .font(.system(size: tileSize * (28.0 / 74.0), weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: tileSize, height: tileSize)
-                    .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+                ZStack {
+                    Circle()
+                        .fill(.clear)
+                        .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+
+                    Image(systemName: "phone.down.fill")
+                        .font(.system(size: tileSize * (28.0 / 74.0), weight: .semibold))
+                        .foregroundStyle(.white)
+                        .allowsHitTesting(false)
+                }
+                .frame(width: tileSize, height: tileSize)
 
                 Text("结束")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: tileSize + 8)
             }
         }
         .buttonStyle(.plain)
@@ -536,6 +548,9 @@ struct ActiveCallView: View {
                 Text(title)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: tileSize + 8)
             }
         }
         .buttonStyle(.plain)

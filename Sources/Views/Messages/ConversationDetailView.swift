@@ -31,9 +31,9 @@ struct ConversationDetailView: View {
                     let hasTopHorizontalNavBar = !isRegularSplit && rootGeo.safeAreaInsets.top >= 80
                     let topAnchorOffset = max(rootGeo.safeAreaInsets.top - 44, 16)
                     // 直板机：60pt 头像 + 32pt 胶囊 - 5pt 压叠 = 87pt；
-                    // 展开态双栏：左上方悬浮原生液态玻璃联系人胶囊（42pt 高 + 10pt 上边距），留出 56pt 让首条消息不遮挡且可平滑滚入胶囊下方
+                    // 展开态双栏：左上方悬浮原生液态玻璃联系人胶囊（46pt 高 + 12pt 上边距），留出 64pt 让首条消息不遮挡且可平滑滚入胶囊下方
                     let extraScrollClearance: CGFloat = isRegularSplit
-                        ? 56
+                        ? 64
                         : (hasTopHorizontalNavBar
                             ? max(14, (topAnchorOffset + 87) - rootGeo.safeAreaInsets.top + 8)
                             : 6)
@@ -152,12 +152,12 @@ struct ConversationDetailView: View {
                         }
                         .overlay(alignment: .topLeading) {
                             if isRegularSplit {
-                                splitCompactContactHeader(
-                                    for: conversation,
-                                    maxWidth: max(180, rootGeo.size.width - 36)
-                                )
-                                .padding(.top, 10)
-                                .padding(.leading, 14)
+                                HStack(spacing: 0) {
+                                    splitCompactContactHeader(for: conversation)
+                                    Spacer(minLength: 24)
+                                }
+                                .padding(.top, 12)
+                                .padding(.leading, 16)
                             }
                         }
                         .onChange(of: conversation.messages.count) { _, _ in
@@ -191,24 +191,25 @@ struct ConversationDetailView: View {
         }
     }
 
-    /// iPhone Duo 展开态双栏右侧对话窗顶部悬浮原生液态玻璃联系人胶囊（[28pt 头像 + 完整名称 ›]，严格跟随日夜切换，绝不缩成圆球）
+    /// iPhone Duo 展开态双栏右侧对话窗顶部悬浮原生液态玻璃联系人胶囊：
+    /// 紧贴内容自适应宽度（[32pt 圆形头像 + 名称 + ›]），绝不拉伸变形或压缩成圆球，100% 跟随日夜切换
     @ViewBuilder
-    private func splitCompactContactHeader(for conversation: SMSConversation, maxWidth: CGFloat) -> some View {
+    private func splitCompactContactHeader(for conversation: SMSConversation) -> some View {
         let matchedContact = store.contact(matching: conversation.phoneNumber)
         Button {
             selectedContactForDetail = store.resolveContact(for: conversation)
         } label: {
-            HStack(spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 if let matchedContact {
-                    ContactAvatarView(contact: matchedContact, size: 28, forceCircle: true)
+                    ContactAvatarView(contact: matchedContact, size: 32, forceCircle: true)
                 } else if conversation.isServiceSender {
                     ContactAvatarView(
                         initials: conversation.avatarInitials,
                         symbol: conversation.avatarSymbol,
-                        size: 28
+                        size: 32
                     )
                 } else {
-                    ContactAvatarView(initials: "", size: 28, isUnknownCaller: true)
+                    ContactAvatarView(initials: "", size: 32, isUnknownCaller: true)
                 }
 
                 Text(conversation.senderName)
@@ -222,8 +223,8 @@ struct ConversationDetailView: View {
             }
             .padding(.leading, 7)
             .padding(.trailing, 14)
-            .frame(height: 42)
-            .frame(maxWidth: min(maxWidth, 280), alignment: .leading)
+            .frame(height: 46)
+            .contentShape(Capsule())
             .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)

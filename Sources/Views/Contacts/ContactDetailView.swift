@@ -50,7 +50,7 @@ struct ContactDetailView: View {
                         ScrollView(showsIndicators: false) {
                             VStack(spacing: 0) {
                                 heroAvatar(for: contact, size: heroSize)
-                                    .padding(.top, 10)
+                                    .padding(.top, geo.safeAreaInsets.top < 30 ? 32 : 10)
 
                                 // 联系人姓名（无下方归属地小字）
                                 Text(contact.name)

@@ -120,12 +120,7 @@ struct CallsView: View {
                     }
                     .overlay(alignment: .topTrailing) {
                         if isFoldedDuo && navPath.isEmpty {
-                            editOrDoneControl
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .padding(.horizontal, 16)
-                                .frame(height: 44)
-                                .glassEffect(.regular.interactive(), in: .capsule)
+                            editOrDoneControl(asFloatingGlassPill: true)
                                 .padding(.top, 24)
                                 .padding(.trailing, 14)
                                 .ignoresSafeArea(edges: .top)
@@ -275,7 +270,7 @@ struct CallsView: View {
             .toolbar {
                 if !isFoldedDuo {
                     ToolbarItem(placement: .topBarLeading) {
-                        editOrDoneControl
+                        editOrDoneControl(asFloatingGlassPill: false)
                     }
                 }
 
@@ -297,12 +292,25 @@ struct CallsView: View {
     }
 
     @ViewBuilder
-    private var editOrDoneControl: some View {
+    private func editOrDoneControl(asFloatingGlassPill: Bool) -> some View {
         if isSelecting {
-            Button("完成") {
+            Button {
                 exitSelectionMode()
+            } label: {
+                if asFloatingGlassPill {
+                    Text("完成")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 18)
+                        .frame(height: 44)
+                        .contentShape(Capsule())
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                } else {
+                    Text("完成")
+                        .fontWeight(.semibold)
+                }
             }
-            .fontWeight(.semibold)
+            .buttonStyle(.plain)
         } else {
             Menu {
                 Section {
@@ -358,7 +366,17 @@ struct CallsView: View {
                     }
                 }
             } label: {
-                Text("编辑")
+                if asFloatingGlassPill {
+                    Text("编辑")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 18)
+                        .frame(height: 44)
+                        .contentShape(Capsule())
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                } else {
+                    Text("编辑")
+                }
             }
         }
     }

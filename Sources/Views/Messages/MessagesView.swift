@@ -518,15 +518,21 @@ struct MessagesView: View {
             Button {
                 store.copyVerificationCode(code, sender: sender)
             } label: {
-                Label("复制", systemImage: "doc.on.doc")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, isSplitMode ? 11 : 14)
-                    .padding(.vertical, 8)
+                // 使用显式居中 HStack 替代 Label，避免 List 默认 28pt Label 图标列导致复制图标偏左/基线错位
+                HStack(alignment: .center, spacing: 5) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("复制")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, isSplitMode ? 12 : 14)
+                .frame(height: 34)
+                .contentShape(Capsule())
+                .glassEffect(.regular.tint(.blue).interactive(), in: .capsule)
             }
             .buttonStyle(.plain)
             .fixedSize()
-            .glassEffect(.regular.tint(.blue).interactive(), in: .capsule)
         }
         .padding(.horizontal, isSplitMode ? 12 : 14)
         .padding(.vertical, 10)
