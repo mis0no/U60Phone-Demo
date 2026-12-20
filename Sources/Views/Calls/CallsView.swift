@@ -38,6 +38,7 @@ struct CallsView: View {
     @State private var selectedIDs: Set<UUID> = []
     @State private var addToExistingTarget: CallContactSheetTarget?
     @State private var newContactTarget: CallContactSheetTarget?
+    @State private var listScrollOffset: CGFloat = 0
 
     private var activeSplitRecord: CallRecord? {
         if let id = store.selectedCallRecordID,
@@ -123,11 +124,30 @@ struct CallsView: View {
                             }
                     }
                     .overlay(alignment: .topTrailing) {
-                        if isFoldedDuo && navPath.isEmpty {
-                            editOrDoneControl(asFloatingGlassPill: true)
-                                .padding(.top, 24)
-                                .padding(.trailing, 14)
-                                .ignoresSafeArea(edges: .top)
+                        if navPath.isEmpty && (isFoldedDuo || isUnfoldedPortrait) {
+                            let effectiveOffset: CGFloat = isSelecting ? 0 : listScrollOffset
+                            let collapseProgress = min(1.0, max(0.0, effectiveOffset / 44.0))
+                            let slideUpOffset = -min(effectiveOffset, 56.0)
+
+                            Group {
+                                if isFoldedDuo {
+                                    editOrDoneControl(asFloatingGlassPill: true)
+                                        .padding(.top, 24)
+                                        .padding(.trailing, 14)
+                                } else {
+                                    HStack(spacing: 12) {
+                                        editOrDoneControl(asFloatingGlassPill: true)
+                                        filterMenuControl(asFloatingGlassCircle: true)
+                                    }
+                                    .padding(.top, 24)
+                                    .padding(.trailing, 145)
+                                }
+                            }
+                            .offset(y: slideUpOffset)
+                            .scaleEffect(1.0 - collapseProgress * 0.12, anchor: .top)
+                            .opacity(1.0 - collapseProgress)
+                            .allowsHitTesting(collapseProgress < 0.7)
+                            .ignoresSafeArea(edges: .top)
                         }
                     }
                 }
@@ -147,6 +167,9 @@ struct CallsView: View {
             if let lastID = newPath.last {
                 store.selectedCallRecordID = lastID
             }
+        }
+        .onChange(of: filterMode) { _, _ in
+            listScrollOffset = 0
         }
         .sheet(item: $addToExistingTarget) { target in
             AddToExistingContactSheet(phoneNumber: target.phoneNumber) { contact in
@@ -269,6 +292,13 @@ struct CallsView: View {
         .listStyle(.plain)
         .navigationLinkIndicatorVisibility(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            max(0, geo.contentOffset.y + geo.contentInsets.top)
+        } action: { _, newOffset in
+            if abs(newOffset - listScrollOffset) > 0.5 {
+                listScrollOffset = newOffset
+            }
+        }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationTitle(filterMode.navigationTitleText)
         .navigationBarTitleDisplayMode(useLargeTitle ? .large : .inline)
@@ -284,27 +314,38 @@ struct CallsView: View {
                     }
                 }
 
-                if isUnfoldedPortrait {
+                if !isUnfoldedPortrait {
                     ToolbarItem(placement: .topBarTrailing) {
-                        editOrDoneControl(asFloatingGlassPill: false)
-                    }
-                }
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ForEach(CallFilterMode.allCases, id: \.self) { mode in
-                            Button {
-                                filterMode = mode
-                            } label: {
-                                Label(mode.rawValue, systemImage: mode.symbolName)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                            .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
+                        filterMenuControl(asFloatingGlassCircle: false)
                     }
                 }
             }
+    }
+
+    @ViewBuilder
+    private func filterMenuControl(asFloatingGlassCircle: Bool) -> some View {
+        Menu {
+            ForEach(CallFilterMode.allCases, id: \.self) { mode in
+                Button {
+                    filterMode = mode
+                } label: {
+                    Label(mode.rawValue, systemImage: mode.symbolName)
+                }
+            }
+        } label: {
+            if asFloatingGlassCircle {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: .circle)
+            } else {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
+            }
+        }
+        .tint(.primary)
     }
 
     @ViewBuilder
