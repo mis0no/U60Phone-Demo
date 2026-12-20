@@ -38,7 +38,6 @@ struct CallsView: View {
     @State private var selectedIDs: Set<UUID> = []
     @State private var addToExistingTarget: CallContactSheetTarget?
     @State private var newContactTarget: CallContactSheetTarget?
-    @State private var listScrollOffset: CGFloat = 0
 
     private var activeSplitRecord: CallRecord? {
         if let id = store.selectedCallRecordID,
@@ -123,33 +122,6 @@ struct CallsView: View {
                                 }
                             }
                     }
-                    .overlay(alignment: .topTrailing) {
-                        if navPath.isEmpty && (isFoldedDuo || isUnfoldedPortrait) {
-                            let effectiveOffset: CGFloat = isSelecting ? 0 : listScrollOffset
-                            let collapseProgress = min(1.0, max(0.0, effectiveOffset / 44.0))
-                            let slideUpOffset = -min(effectiveOffset, 56.0)
-
-                            Group {
-                                if isFoldedDuo {
-                                    editOrDoneControl(asFloatingGlassPill: true)
-                                        .padding(.top, 24)
-                                        .padding(.trailing, 14)
-                                } else {
-                                    HStack(spacing: 12) {
-                                        editOrDoneControl(asFloatingGlassPill: true)
-                                        filterMenuControl(asFloatingGlassCircle: true)
-                                    }
-                                    .padding(.top, 24)
-                                    .padding(.trailing, 145)
-                                }
-                            }
-                            .offset(y: slideUpOffset)
-                            .scaleEffect(1.0 - collapseProgress * 0.12, anchor: .top)
-                            .opacity(1.0 - collapseProgress)
-                            .allowsHitTesting(collapseProgress < 0.7)
-                            .ignoresSafeArea(edges: .top)
-                        }
-                    }
                 }
             }
             .onAppear {
@@ -167,9 +139,6 @@ struct CallsView: View {
             if let lastID = newPath.last {
                 store.selectedCallRecordID = lastID
             }
-        }
-        .onChange(of: filterMode) { _, _ in
-            listScrollOffset = 0
         }
         .sheet(item: $addToExistingTarget) { target in
             AddToExistingContactSheet(phoneNumber: target.phoneNumber) { contact in
@@ -190,7 +159,7 @@ struct CallsView: View {
 
     @ViewBuilder
     private func callsListContent(isSplitMode: Bool, isFoldedDuo: Bool, isUnfoldedPortrait: Bool) -> some View {
-        let useLargeTitle = (isFoldedDuo || isUnfoldedPortrait)
+        let useDuoInlineLargeBar = (isFoldedDuo || isUnfoldedPortrait)
         List {
             Section {
                 if filteredRecords.isEmpty {
@@ -292,38 +261,40 @@ struct CallsView: View {
         .listStyle(.plain)
         .navigationLinkIndicatorVisibility(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .onScrollGeometryChange(for: CGFloat.self) { geo in
-            max(0, geo.contentOffset.y + geo.contentInsets.top)
-        } action: { _, newOffset in
-            if abs(newOffset - listScrollOffset) > 0.5 {
-                listScrollOffset = newOffset
-            }
-        }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationTitle(filterMode.navigationTitleText)
-        .navigationBarTitleDisplayMode(useLargeTitle ? .large : .inline)
-            .safeAreaInset(edge: .bottom) {
-                if isSelecting {
-                    selectionActionBar
-                }
+        .toolbarTitleDisplayMode(useDuoInlineLargeBar ? .inlineLarge : .inline)
+        .modifier(DuoCollapsingNavBarModifier(enabled: useDuoInlineLargeBar && !isSelecting))
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting {
+                selectionActionBar
             }
-            .toolbar {
-                if !isFoldedDuo && !isUnfoldedPortrait {
-                    ToolbarItem(placement: .topBarLeading) {
-                        editOrDoneControl(asFloatingGlassPill: false)
-                    }
+        }
+        .toolbar {
+            if useDuoInlineLargeBar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    editOrDoneControl()
                 }
 
-                if !isUnfoldedPortrait {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        filterMenuControl(asFloatingGlassCircle: false)
-                    }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    filterMenuControl()
+                }
+            } else {
+                ToolbarItem(placement: .topBarLeading) {
+                    editOrDoneControl()
+                }
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    filterMenuControl()
                 }
             }
+        }
     }
 
     @ViewBuilder
-    private func filterMenuControl(asFloatingGlassCircle: Bool) -> some View {
+    private func filterMenuControl() -> some View {
         Menu {
             ForEach(CallFilterMode.allCases, id: \.self) { mode in
                 Button {
@@ -333,41 +304,22 @@ struct CallsView: View {
                 }
             }
         } label: {
-            if asFloatingGlassCircle {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: .circle)
-            } else {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
-            }
+            Image(systemName: "line.3.horizontal.decrease")
+                .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
         }
         .tint(.primary)
     }
 
     @ViewBuilder
-    private func editOrDoneControl(asFloatingGlassPill: Bool) -> some View {
+    private func editOrDoneControl() -> some View {
         if isSelecting {
             Button {
                 exitSelectionMode()
             } label: {
-                if asFloatingGlassPill {
-                    Text("完成")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 18)
-                        .frame(height: 44)
-                        .contentShape(Capsule())
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                } else {
-                    Text("完成")
-                        .fontWeight(.semibold)
-                }
+                Text("完成")
+                    .fontWeight(.semibold)
             }
-            .buttonStyle(.plain)
+            .tint(.primary)
         } else {
             Menu {
                 Section {
@@ -423,20 +375,9 @@ struct CallsView: View {
                     }
                 }
             } label: {
-                if asFloatingGlassPill {
-                    Text("编辑")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color.primary)
-                        .padding(.horizontal, 18)
-                        .frame(height: 44)
-                        .contentShape(Capsule())
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                } else {
-                    Text("编辑")
-                }
+                Text("编辑")
             }
-            .tint(asFloatingGlassPill ? Color.primary : nil)
-            .buttonStyle(.plain)
+            .tint(.primary)
         }
     }
 
@@ -681,6 +622,22 @@ private struct CallRecordRow: View {
             return "phone.arrow.up.right.fill"
         case .incoming, .missed:
             return "phone.arrow.down.left.fill"
+        }
+    }
+}
+
+/// iOS 27 原生导航栏滚动自动隐藏修饰器：
+/// 让「通话」(.inlineLarge) 与同栏「编辑 / 筛选」作为单一原生 UINavigationBar 随上划原子同步隐藏、下拉同步出现，零残留固定标题。
+private struct DuoCollapsingNavBarModifier: ViewModifier {
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 27.0, *) {
+            content
+                .toolbarMinimizationBehavior(enabled ? .onScrollDown : .never, for: .navigationBar)
+        } else {
+            content
         }
     }
 }
