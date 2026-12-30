@@ -27,25 +27,22 @@ struct ConversationDetailView: View {
                 // - 传统直板机（如 iPhone 18 Pro）：顶部水平导航栏安全区 >= 80pt，头像顶缘精确对齐左上角返回键；
                 // - iPhone Duo（折叠外屏/内屏右侧竖排系统栏）：顶部无水平导航栏，改由原生 .safeAreaInset(edge: .top) 自动为滚动内容留出精准高度，彻底零重叠！
                 GeometryReader { rootGeo in
-                    let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
-                    let fullH = rootGeo.size.height + rootGeo.safeAreaInsets.top + rootGeo.safeAreaInsets.bottom
-                    let aspectRatio = max(fullW, fullH) / max(min(fullW, fullH), 1)
                     let isRegularSplit = isSplitDetailPane
                     let isFoldedDuo = (!isRegularSplit && rootGeo.safeAreaInsets.trailing >= 44)
-                    let isUnfoldedPortrait = (!isRegularSplit && !isFoldedDuo && (horizontalSizeClass == .regular || (min(fullW, fullH) >= 450 && aspectRatio < 1.75)))
-                    let usesDuoCompactPill = (isRegularSplit || isFoldedDuo || isUnfoldedPortrait)
-                    let hasTopHorizontalNavBar = !usesDuoCompactPill && rootGeo.safeAreaInsets.top >= 80
+                    let usesOverlayCompactPill = isFoldedDuo
+                    let hasTopHorizontalNavBar = !isRegularSplit && !usesOverlayCompactPill && rootGeo.safeAreaInsets.top >= 80
                     let topAnchorOffset = max(rootGeo.safeAreaInsets.top - 44, 16)
-                    // 严格复刻官方三态信息对话页截图（折叠外屏 / 展开竖屏 / 展开横屏）：
-                    // - 三态 iPhone Duo 统一在左上角悬浮原生横向液态玻璃胶囊（[36pt 圆形头像 + 名称 + ›]，46pt 高），气泡平滑滚入胶囊下方；
-                    //   展开竖屏自动让出左上角系统返回键（leading 76pt），折叠外屏与展开横屏紧贴左侧（leading 18pt）；
-                    // - 直板机 iPhone 18 Pro 保持 60pt 头像压叠 32pt 居中胶囊不变！
-                    let duoPillLeading: CGFloat = isUnfoldedPortrait ? 76 : 18
-                    let extraScrollClearance: CGFloat = usesDuoCompactPill
-                        ? max(16, 76 - rootGeo.safeAreaInsets.top)
-                        : (hasTopHorizontalNavBar
-                            ? max(14, (topAnchorOffset + 87) - rootGeo.safeAreaInsets.top + 8)
-                            : 6)
+                    // - 展开态（NavigationSplitView detail 栏，涵盖横屏 & 竖屏）：联系人横向胶囊放入原生 ToolbarItem(placement: .topBarLeading)
+                    //   + .sharedBackgroundVisibility(.hidden)，由系统自动在竖屏紧贴原生 sidebar.left 按钮右侧、横屏紧贴左缘，零遮挡零双层玻璃！
+                    // - 折叠态外屏：左上方悬浮原生横向液态玻璃胶囊（leading 18pt，顶距 24pt）；
+                    // - 直板机 iPhone 18 Pro：保持 60pt 头像压叠 32pt 居中胶囊不变！
+                    let extraScrollClearance: CGFloat = isRegularSplit
+                        ? 10
+                        : (usesOverlayCompactPill
+                            ? max(16, 76 - rootGeo.safeAreaInsets.top)
+                            : (hasTopHorizontalNavBar
+                                ? max(14, (topAnchorOffset + 87) - rootGeo.safeAreaInsets.top + 8)
+                                : 6))
 
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -138,7 +135,7 @@ struct ConversationDetailView: View {
                             bounceState = newState
                         }
                         .safeAreaInset(edge: .top, spacing: 0) {
-                            if !usesDuoCompactPill && !hasTopHorizontalNavBar {
+                            if !isRegularSplit && !usesOverlayCompactPill && !hasTopHorizontalNavBar {
                                 floatingContactHeader(for: conversation)
                                     .padding(.top, 8)
                                     .padding(.bottom, 4)
@@ -160,13 +157,13 @@ struct ConversationDetailView: View {
                             }
                         }
                         .overlay(alignment: .topLeading) {
-                            if usesDuoCompactPill {
+                            if usesOverlayCompactPill {
                                 HStack(spacing: 0) {
                                     splitCompactContactHeader(for: conversation)
                                     Spacer(minLength: 24)
                                 }
                                 .padding(.top, 24)
-                                .padding(.leading, duoPillLeading)
+                                .padding(.leading, 18)
                                 .ignoresSafeArea(edges: .top)
                             }
                         }
@@ -178,7 +175,7 @@ struct ConversationDetailView: View {
                             }
                         }
                         .onAppear {
-                            // 仅在单栏推入时立即标为已读；横屏展开双栏自动挂载默认预览页时不在开合帧内改动 Tab badge
+                            // 仅在单栏推入时立即标为已读；展开态分栏自动挂载默认预览页时不在开合帧内改动 Tab badge
                             if !isSplitDetailPane {
                                 store.markConversationRead(conversationID)
                             }
@@ -189,7 +186,15 @@ struct ConversationDetailView: View {
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(isSplitDetailPane ? .hidden : .automatic, for: .navigationBar)
+                .toolbar {
+                    if isSplitDetailPane {
+                        ToolbarItem(placement: .topBarLeading) {
+                            splitCompactContactHeader(for: conversation)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                    }
+                }
                 .navigationDestination(item: $selectedContactForDetail) { contact in
                     ContactDetailView(contact: contact)
                 }

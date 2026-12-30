@@ -17,7 +17,9 @@ struct MessagesView: View {
     @State private var isSelecting = false
     @State private var selectedIDs: Set<UUID> = []
     @State private var showingBatchDeleteConfirm = false
-    @State private var isCurrentlyLandscapeSplit = false
+    @State private var isCurrentlyRegularSplit = false
+    @State private var isCurrentlyLandscape = false
+    @State private var splitColumnVisibility: NavigationSplitViewVisibility = .automatic
 
     /// 兼顾直板机、折叠态、展开竖屏（沿着长边拿起，单栏一屏一级）与展开横屏（双栏）四态：
     private func resolvedTabBarVisibility(isSplitMode: Bool) -> Visibility {
@@ -59,7 +61,7 @@ struct MessagesView: View {
 
     var body: some View {
         GeometryReader { rootGeo in
-            // 使用真实 UIWindow 宽高判断横竖屏（避免竖屏弹起软键盘导致 rootGeo.size.height 缩小到小于宽度，误翻转为横屏分屏把输入框销毁）
+            // 使用真实 UIWindow 宽高判断横竖屏（避免竖屏弹起软键盘导致 rootGeo.size.height 缩小）
             let fullW = rootGeo.size.width + rootGeo.safeAreaInsets.leading + rootGeo.safeAreaInsets.trailing
             let fullH = rootGeo.size.height + rootGeo.safeAreaInsets.top + rootGeo.safeAreaInsets.bottom
             let windowBounds: CGRect? = {
@@ -68,41 +70,31 @@ struct MessagesView: View {
                 return (scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first)?.bounds
             }()
             let isLandscapeOrientation = windowBounds.map { $0.width > $0.height } ?? (fullW > fullH)
-            let isSplitMode = (horizontalSizeClass == .regular && isLandscapeOrientation)
+            // iPhone Duo 展开态（横屏 & 竖屏均属 horizontalSizeClass == .regular）：
+            // 严格使用系统原生 NavigationSplitView：
+            // - 展开竖屏：默认全屏展示消息对话页，左上角原生 sidebar.left 按钮一键呼出毛玻璃侧栏抽屉；
+            // - 展开横屏：左右双栏常驻（左 ~39% 列表，右对话窗），右上角「筛选 ≡」+「编辑」并排；
+            // 折叠外屏 & 直板机 iPhone 18 Pro（compact）：保持原 NavigationStack 零改动！
+            let isRegularSplit = (horizontalSizeClass == .regular)
 
             Group {
-                if isSplitMode {
-                    // 严格复刻官方 1024×720 信息分屏实测分割线 x = 402/1024 = 39.26%W
-                    let leftPaneW = max(300, min(390, floor(fullW * 0.393))) - rootGeo.safeAreaInsets.leading
-
-                    HStack(spacing: 0) {
-                        NavigationStack {
-                            messagesListContent(isSplitMode: true)
-                                .background(ClearSplitLeftTrailingSafeArea())
+                if isRegularSplit {
+                    NavigationSplitView(columnVisibility: $splitColumnVisibility) {
+                        messagesListContent(isSplitMode: true)
+                            .navigationSplitViewColumnWidth(min: 300, ideal: 365, max: 390)
+                    } detail: {
+                        if let activeID = activeSplitConversationID {
+                            ConversationDetailView(conversationID: activeID, isSplitDetailPane: true)
+                                .id(activeID)
+                        } else {
+                            ContentUnavailableView(
+                                "未选择对话",
+                                systemImage: "message.fill",
+                                description: Text("从左侧列表选择任意会话开始查看或回复短信。")
+                            )
                         }
-                        .frame(width: max(280, leftPaneW))
-                        .frame(maxHeight: .infinity)
-                        .ignoresSafeArea(.container, edges: .trailing)
-
-                        Rectangle()
-                            .fill(Color(uiColor: .separator).opacity(0.45))
-                            .frame(width: 0.5)
-                            .ignoresSafeArea()
-
-                        NavigationStack {
-                            if let activeID = activeSplitConversationID {
-                                ConversationDetailView(conversationID: activeID, isSplitDetailPane: true)
-                                    .id(activeID)
-                            } else {
-                                ContentUnavailableView(
-                                    "未选择对话",
-                                    systemImage: "message.fill",
-                                    description: Text("从左侧列表选择任意会话开始查看或回复短信。")
-                                )
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                    .navigationSplitViewStyle(.automatic)
                 } else {
                     NavigationStack(path: $navPath) {
                         messagesListContent(isSplitMode: false)
@@ -113,21 +105,34 @@ struct MessagesView: View {
                 }
             }
             .onAppear {
-                isCurrentlyLandscapeSplit = isSplitMode
-                if isSplitMode && store.selectedConversationID == nil {
-                    store.selectedConversationID = store.conversations.first?.id
+                isCurrentlyRegularSplit = isRegularSplit
+                isCurrentlyLandscape = isLandscapeOrientation
+                if isRegularSplit {
+                    if store.selectedConversationID == nil {
+                        store.selectedConversationID = store.conversations.first?.id
+                    }
+                    splitColumnVisibility = isLandscapeOrientation ? .all : .detailOnly
                 }
                 if let pendingID = store.pendingConversationIDToOpen {
                     store.pendingConversationIDToOpen = nil
                     if isSelecting { exitSelectionMode() }
                     filterMode = .all
-                    openConversation(pendingID, inSplitMode: isSplitMode)
+                    openConversation(pendingID, inSplitMode: isRegularSplit)
                 }
             }
-            .onChange(of: isSplitMode) { _, nowSplit in
-                isCurrentlyLandscapeSplit = nowSplit
-                if nowSplit && store.selectedConversationID == nil {
-                    store.selectedConversationID = store.conversations.first?.id
+            .onChange(of: isRegularSplit) { _, nowRegular in
+                isCurrentlyRegularSplit = nowRegular
+                if nowRegular {
+                    if store.selectedConversationID == nil {
+                        store.selectedConversationID = store.conversations.first?.id
+                    }
+                    splitColumnVisibility = isLandscapeOrientation ? .all : .detailOnly
+                }
+            }
+            .onChange(of: isLandscapeOrientation) { _, nowLandscape in
+                isCurrentlyLandscape = nowLandscape
+                if isRegularSplit {
+                    splitColumnVisibility = nowLandscape ? .all : .detailOnly
                 }
             }
         }
@@ -136,7 +141,7 @@ struct MessagesView: View {
             store.pendingConversationIDToOpen = nil
             if isSelecting { exitSelectionMode() }
             filterMode = .all
-            openConversation(pendingID, inSplitMode: isCurrentlyLandscapeSplit)
+            openConversation(pendingID, inSplitMode: isCurrentlyRegularSplit)
         }
         .onChange(of: navPath) { _, newPath in
             if let lastID = newPath.last {
@@ -145,7 +150,7 @@ struct MessagesView: View {
         }
         .sheet(isPresented: $showingNewMessageSheet) {
             NewMessageSheet { openedID in
-                openConversation(openedID, inSplitMode: isCurrentlyLandscapeSplit)
+                openConversation(openedID, inSplitMode: isCurrentlyRegularSplit)
             }
         }
     }
@@ -287,90 +292,178 @@ struct MessagesView: View {
             }
         }
         .listStyle(.plain)
-        // 横屏分栏左侧采用系统原生动态语义色 secondarySystemBackground（深色为柔和炭灰而非纯黑、浅色为柔和浅灰），与右侧纯黑/纯白对话窗自然区分
+        // NavigationSplitView 展开态侧栏透明底色，完整透出系统原生液态毛玻璃抽屉（竖屏）与微灰侧栏材质（横屏）
         .scrollContentBackground(isSplitMode ? .hidden : .automatic)
-        .background {
-            if isSplitMode {
-                Color(uiColor: .secondarySystemBackground)
-                    .ignoresSafeArea()
-            }
-        }
         .navigationLinkIndicatorVisibility(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .navigationTitle(filterMode == .all ? "信息" : filterMode.rawValue)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle(isSplitMode ? "" : (filterMode == .all ? "信息" : filterMode.rawValue))
+        .navigationBarTitleDisplayMode(isSplitMode ? .inline : .large)
         .toolbar(resolvedTabBarVisibility(isSplitMode: isSplitMode), for: .tabBar)
         .safeAreaInset(edge: .bottom) {
             if isSelecting {
                 selectionBottomBar
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if isSelecting {
-                    // 严格复刻系统原生多选模式左上角蓝色圆形 ✓ 完成按钮
-                    Button {
-                        exitSelectionMode()
-                    } label: {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.blue)
-                    .accessibilityLabel("完成")
-                } else {
-                    Menu {
-                        Section {
-                            Button {
-                                enterSelectionMode()
-                            } label: {
-                                Label("选择", systemImage: "checkmark.circle")
-                            }
-                        }
-
-                        Section("筛选信息") {
-                            ForEach(MessageFilterMode.allCases, id: \.self) { mode in
-                                Button {
-                                    withAnimation { filterMode = mode }
-                                } label: {
-                                    if filterMode == mode {
-                                        Label(mode.rawValue, systemImage: "checkmark")
-                                    } else {
-                                        Text(mode.rawValue)
-                                    }
-                                }
-                            }
-                        }
-
-                        Section("网关调试") {
-                            Button {
-                                store.simulateIncomingOTPSMS()
-                            } label: {
-                                Label("模拟收到新验证码", systemImage: "key.fill")
-                            }
-                            Button {
-                                store.showingDeviceSheet = true
-                            } label: {
-                                Label("查看 U60 Pro 短信网关", systemImage: "antenna.radiowaves.left.and.right")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                            .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
-                    }
-                }
-            }
-
-            if !isSelecting {
-                ToolbarItem(placement: .topBarTrailing) {
+            } else if isSplitMode {
+                HStack {
+                    Spacer()
                     Button {
                         showingNewMessageSheet = true
                     } label: {
                         Image(systemName: "square.and.pencil")
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 44, height: 44)
                             .offset(y: -1)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("新建信息")
+                }
+                .padding(.trailing, 16)
+                .padding(.bottom, 12)
+            }
+        }
+        .toolbar {
+            if isSplitMode {
+                // 展开态横屏/竖屏侧栏顶栏：严格复刻官方原生布局，右上角「筛选 ≡」+「编辑」并排
+                if isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            exitSelectionMode()
+                        } label: {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.blue)
+                        .accessibilityLabel("完成")
+                    }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Section("筛选信息") {
+                                ForEach(MessageFilterMode.allCases, id: \.self) { mode in
+                                    Button {
+                                        withAnimation { filterMode = mode }
+                                    } label: {
+                                        if filterMode == mode {
+                                            Label(mode.rawValue, systemImage: "checkmark")
+                                        } else {
+                                            Text(mode.rawValue)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Section("网关调试") {
+                                Button {
+                                    store.simulateIncomingOTPSMS()
+                                } label: {
+                                    Label("模拟收到新验证码", systemImage: "key.fill")
+                                }
+                                Button {
+                                    store.showingDeviceSheet = true
+                                } label: {
+                                    Label("查看 U60 Pro 短信网关", systemImage: "antenna.radiowaves.left.and.right")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease")
+                                .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
+                        }
+                        .tint(.primary)
+                    }
+
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button {
+                                enterSelectionMode()
+                            } label: {
+                                Label("选择信息", systemImage: "checkmark.circle")
+                            }
+
+                            if store.totalUnreadMessages > 0 {
+                                Button {
+                                    store.markAllConversationsRead()
+                                } label: {
+                                    Label("全部标为已读", systemImage: "checkmark.message")
+                                }
+                            }
+                        } label: {
+                            Text("编辑")
+                        }
+                        .tint(.primary)
+                    }
+                }
+            } else {
+                ToolbarItem(placement: .topBarLeading) {
+                    if isSelecting {
+                        // 严格复刻系统原生多选模式左上角蓝色圆形 ✓ 完成按钮
+                        Button {
+                            exitSelectionMode()
+                        } label: {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.blue)
+                        .accessibilityLabel("完成")
+                    } else {
+                        Menu {
+                            Section {
+                                Button {
+                                    enterSelectionMode()
+                                } label: {
+                                    Label("选择", systemImage: "checkmark.circle")
+                                }
+                            }
+
+                            Section("筛选信息") {
+                                ForEach(MessageFilterMode.allCases, id: \.self) { mode in
+                                    Button {
+                                        withAnimation { filterMode = mode }
+                                    } label: {
+                                        if filterMode == mode {
+                                            Label(mode.rawValue, systemImage: "checkmark")
+                                        } else {
+                                            Text(mode.rawValue)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Section("网关调试") {
+                                Button {
+                                    store.simulateIncomingOTPSMS()
+                                } label: {
+                                    Label("模拟收到新验证码", systemImage: "key.fill")
+                                }
+                                Button {
+                                    store.showingDeviceSheet = true
+                                } label: {
+                                    Label("查看 U60 Pro 短信网关", systemImage: "antenna.radiowaves.left.and.right")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease")
+                                .foregroundStyle(filterMode == .all ? Color.primary : Color.blue)
+                        }
+                    }
+                }
+
+                if !isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showingNewMessageSheet = true
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                                .offset(y: -1)
+                        }
                     }
                 }
             }
@@ -506,7 +599,14 @@ struct MessagesView: View {
     private func openConversation(_ id: UUID, inSplitMode: Bool) {
         store.markConversationRead(id)
         store.selectedConversationID = id
-        if !inSplitMode {
+        if inSplitMode {
+            // 展开竖屏在毛玻璃侧栏抽屉中选中对话后，自动收起侧栏回归全屏对话
+            if !isCurrentlyLandscape {
+                withAnimation {
+                    splitColumnVisibility = .detailOnly
+                }
+            }
+        } else {
             if navPath.last != id {
                 navPath = [id]
             }
